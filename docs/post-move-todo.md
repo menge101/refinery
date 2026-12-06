@@ -174,8 +174,28 @@ Phase 2 is complete. Nothing was deployed, pushed, or committed.
 
 ## Phase 3 — Rename (only if the owner gives the new name; confirm first)
 
-- [ ] Update everything together in small steps, re-running the gates after each one: python package paths, `ApplyPromptStack` id, ECR repo `apply-prompt-agent`, runtime name `applyPrompt2`, the runs bucket, the log group, the secret names, `AGENT_RUNTIME_*` constants, Dockerfile COPY paths, `scripts/apply-prompt-agent-image.sh`, test assertions, the `.ai` skills' paths, and the docs
-- [ ] Stop and report
+- [x] No rename. The owner confirmed the project name `refinery` is apt for the new purpose, the `apply-prompt` / `apply_prompt` / `ApplyPromptStack` names remain accurate for the mechanism, and Bitbucket-specific names stay until that integration is removed. See report.
+- [x] Stop and report
+
+### Phase 3 report (2026-12-06)
+
+No files changed. The owner's decisions:
+
+- The project is `refinery`: refining task-specific skilled agents. The name
+  fits the new purpose, so the `pyproject.toml` project name, README, and docs
+  keep it.
+- `apply-prompt` is approximately the same in the new purpose, so the
+  `apply_prompt` / `apply_prompt_runtime` package paths, `ApplyPromptStack` id,
+  ECR repo `apply-prompt-agent`, runtime name `applyPrompt2`, runs bucket, log
+  group, `AGENT_RUNTIME_*` constants, Dockerfile paths, and the image script
+  keep their names.
+- Bitbucket-specific names (`lib/aws/bitbucket/`, the `bitbucket.*` task and
+  skill ids, the `bitbucket/*` and `npm/access_token` secrets) stay as they
+  are. That content is reference material for the new purpose and will be
+  removed later, not renamed.
+
+No gates were re-run because no files changed; the Phase 2 gate results stand
+(174 tests, 100% coverage). Nothing was deployed, pushed, or committed.
 
 ## Phase 4 — GitHub (confirm first)
 
