@@ -8,7 +8,8 @@ if str(ROOT) not in sys.path:  # pragma: no cover
 
 
 from invoke import Collection
-from . import bitbucket
+from . import bitbucket, refine
 
 ns = Collection()
 ns.add_collection(bitbucket.bitbucket_tasks)
+ns.add_collection(refine.refine_tasks)

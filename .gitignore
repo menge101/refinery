@@ -1,8 +1,10 @@
 *.swp
 __pycache__
 .pytest_cache
+.ruff_cache
 .venv
 *.egg-info
+.DS_Store
 
 # CDK asset staging directory
 .cdk.staging
@@ -14,5 +16,3 @@ cdk.out
 
 output/
 .cache/
-
-.bitbucket-migration-roll.bak

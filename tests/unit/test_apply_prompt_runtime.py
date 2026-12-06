@@ -502,6 +502,8 @@ def test_http_invocations_returns_before_worker_finishes(monkeypatch: pytest.Mon
     sfn = FakeSfn()
     started = threading.Event()
     release = threading.Event()
+    monkeypatch.setenv("BITBUCKET_API_TOKEN", "test-token")
+    monkeypatch.setattr(agent_module.boto3, "client", lambda *args, **kwargs: FakeSecrets())
 
     def slow_worker(**kwargs: object) -> RepoOutcome:
         started.set()
@@ -785,24 +787,26 @@ def test_agent_runs_process_one(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_agent_runtime_dockerfile_has_python_node_and_git() -> None:
     from infrastructure.apply_prompt_stack import (
-        AGENT_RUNTIME_DEPS,
-        AGENT_RUNTIME_DOCKERFILE,
-        AGENT_RUNTIME_IMAGE_DIR,
-        AGENT_RUNTIME_IMAGE_REPOSITORY,
-        AGENT_RUNTIME_IMAGE_TAG,
-        AGENT_RUNTIME_LIB_PACKAGES,
-        AGENT_RUNTIME_PLATFORM,
         LIB_DIR,
         agent_runtime_dockerfile_text,
         agent_runtime_image_build_command,
         agent_runtime_image_uri,
     )
+    from lib.aws.apply_prompt.runtime_config import (
+        AGENT_RUNTIME_DEPS,
+        AGENT_RUNTIME_IMAGE_REPOSITORY,
+        AGENT_RUNTIME_IMAGE_TAG,
+        AGENT_RUNTIME_LIB_PACKAGES,
+        APPLY_PROMPT_RUNTIME_CONFIG,
+    )
 
-    assert AGENT_RUNTIME_DOCKERFILE.is_file()
-    assert AGENT_RUNTIME_DOCKERFILE.parent == AGENT_RUNTIME_IMAGE_DIR
-    text = agent_runtime_dockerfile_text()
+    image_dir = APPLY_PROMPT_RUNTIME_CONFIG.image_directory
+    dockerfile = image_dir / "Dockerfile"
+    assert dockerfile.is_file()
+    assert dockerfile.parent == image_dir
+    text = agent_runtime_dockerfile_text(runtime=APPLY_PROMPT_RUNTIME_CONFIG)
     assert "python:3.15" in text
-    assert "node:22" in text
+    assert "node:24" in text
     assert "git" in text
     assert "EXPOSE 8080" in text
     assert 'CMD ["python", "agent.py"]' in text
@@ -812,12 +816,21 @@ def test_agent_runtime_dockerfile_has_python_node_and_git() -> None:
         assert f"/aws/{name}" in text
     for extra in ("project_catalog", "package_bump", "package_inventory", "efficiency_metrics"):
         assert extra not in text
-    assert AGENT_RUNTIME_PLATFORM == "linux/arm64"
+    assert APPLY_PROMPT_RUNTIME_CONFIG.platform == "linux/arm64"
     assert "linux/arm64" in text
     with pytest.raises(ValueError, match="tag is required"):
-        agent_runtime_image_build_command(" ")
-    command = agent_runtime_image_build_command("apply-prompt-agent:pytest")
-    assert command[:5] == ["docker", "buildx", "build", "--platform", AGENT_RUNTIME_PLATFORM]
+        agent_runtime_image_build_command(" ", runtime=APPLY_PROMPT_RUNTIME_CONFIG)
+    command = agent_runtime_image_build_command(
+        "apply-prompt-agent:pytest",
+        runtime=APPLY_PROMPT_RUNTIME_CONFIG,
+    )
+    assert command[:5] == [
+        "docker",
+        "buildx",
+        "build",
+        "--platform",
+        APPLY_PROMPT_RUNTIME_CONFIG.platform,
+    ]
     assert "--provenance=false" in command
     assert "--sbom=false" in command
     assert "--load" in command
@@ -826,19 +839,38 @@ def test_agent_runtime_dockerfile_has_python_node_and_git() -> None:
         f"src={LIB_DIR}",
         "-t",
         "apply-prompt-agent:pytest",
-        str(AGENT_RUNTIME_IMAGE_DIR),
+        str(image_dir),
     ]
     assert AGENT_RUNTIME_IMAGE_REPOSITORY == "apply-prompt-agent"
     assert AGENT_RUNTIME_IMAGE_TAG != "latest"
-    uri = agent_runtime_image_uri(account="779846793683", region="us-east-1")
+    uri = agent_runtime_image_uri(
+        account="779846793683",
+        region="us-east-1",
+        runtime=APPLY_PROMPT_RUNTIME_CONFIG,
+    )
     assert uri.endswith(f"/{AGENT_RUNTIME_IMAGE_REPOSITORY}:{AGENT_RUNTIME_IMAGE_TAG}")
     assert uri.startswith("779846793683.dkr.ecr.us-east-1.amazonaws.com/")
     with pytest.raises(ValueError, match="must not be latest"):
-        agent_runtime_image_uri(account="779846793683", region="us-east-1", tag="latest")
+        agent_runtime_image_uri(
+            account="779846793683",
+            region="us-east-1",
+            tag="latest",
+            runtime=APPLY_PROMPT_RUNTIME_CONFIG,
+        )
     with pytest.raises(ValueError, match="must not be latest"):
-        agent_runtime_image_uri(account="779846793683", region="us-east-1", tag=" ")
+        agent_runtime_image_uri(
+            account="779846793683",
+            region="us-east-1",
+            tag=" ",
+            runtime=APPLY_PROMPT_RUNTIME_CONFIG,
+        )
     with pytest.raises(ValueError, match="account and region"):
-        agent_runtime_image_uri(account=" ", region="us-east-1", tag="v1")
+        agent_runtime_image_uri(
+            account=" ",
+            region="us-east-1",
+            tag="v1",
+            runtime=APPLY_PROMPT_RUNTIME_CONFIG,
+        )
 
 
 BANNED_RUNTIME_IMPORTS = (

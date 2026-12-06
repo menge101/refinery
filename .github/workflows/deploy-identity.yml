@@ -1,0 +1,39 @@
+name: deploy-identity
+
+on:
+  push:
+    tags:
+      - identity
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    uses: ./.github/workflows/quality.yml
+
+  deploy:
+    needs: quality
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv python install 3.15.2
+      - run: uv sync --all-groups
+      - run: npm install -g aws-cdk@latest
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::779846793683:role/refinery-cdk-deploy
+          aws-region: us-east-1
+      - run: uv run cdk deploy IdentityStack --require-approval never
+        env:
+          CDK_DEFAULT_ACCOUNT: 779846793683
+          CDK_DEFAULT_REGION: us-east-1
