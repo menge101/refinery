@@ -149,7 +149,7 @@ uv run invoke bitbucket.apply-prompt \
 Classify the workspace (or a subset):
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt \
   --prompt prompts/classify-ecs.txt \
   --files bitbucket-pipelines.yml \
   --all-repos \
@@ -161,7 +161,7 @@ AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
 Restrict the scan:
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt \
   --prompt prompts/classify-ecs.txt \
   --files bitbucket-pipelines.yml \
   --repos customers-service,dispatch-orchestration-service \
@@ -210,7 +210,7 @@ uv run invoke bitbucket.apply-prompt \
 Preview (Bedrock in AgentCore, no PRs):
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt \
   --prompt prompts/add-steps.txt \
   --files bitbucket-pipelines.yml \
   --repos customers-service,dispatch-orchestration-service \
@@ -220,7 +220,7 @@ AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
 Outcomes land under the printed `bundleUri`. Then apply:
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt \
   --prompt prompts/add-steps.txt \
   --files bitbucket-pipelines.yml \
   --repos customers-service,dispatch-orchestration-service \
@@ -265,7 +265,7 @@ uv run invoke bitbucket.apply-prompt \
 Preview (Bedrock in AgentCore, no PRs):
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt \
   --prompt prompts/add-steps-if-ecs.txt \
   --files bitbucket-pipelines.yml \
   --all-repos \
@@ -275,7 +275,7 @@ AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
 Apply (one PR per included repo; excluded repos are skipped):
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt \
   --prompt prompts/add-steps-if-ecs.txt \
   --files bitbucket-pipelines.yml \
   --all-repos \
@@ -304,14 +304,14 @@ are skipped. Repos with some covering rule that is weaker than the minimums
 are skipped and reported (`incomplete-protection`); they are not overwritten.
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt \
   --prompt .ai/prompts/set_branch_protection \
   --all-repos \
   --classify-only
 ```
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt \
   --prompt .ai/prompts/set_branch_protection \
   --all-repos \
   --apply
@@ -331,14 +331,14 @@ skipped (`non-js` / `js-service`) for human review. Do not `--apply` until
 you have classified a subset.
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt \
   --prompt .ai/prompts/modernize_npm_library \
   --all-repos \
   --classify-only
 ```
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt \
   --prompt .ai/prompts/modernize_npm_library \
   --repos-file output/bitbucket-inventory/modernize-npm-library/repos.txt \
   --apply
@@ -352,7 +352,7 @@ After those PRs have a green pull-request pipeline, merge them. Diff paths
 must stay on the allowlist. Re-run if builds are still pending.
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt \
   --prompt .ai/prompts/merge_modernize_pr \
   --repos-file output/bitbucket-inventory/modernize-npm-library/repos.txt \
   --apply
@@ -373,7 +373,7 @@ Refuses `--all-repos` and more than one repo. `--apply` still pushes from
 this laptop.
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt-local \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt-local \
   --prompt .ai/prompts/modernize_npm_library \
   --repos config \
   --preview \
@@ -381,7 +381,7 @@ AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt-local \
 ```
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt-local \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt-local \
   --prompt .ai/prompts/modernize_npm_library \
   --repos config \
   --preview \
@@ -411,14 +411,14 @@ a new AgentCore image and deploy (`AGENT_RUNTIME_ATTACH`,
 against that runtime.
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt-debug \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt-debug \
   --prompt .ai/prompts/modernize_npm_library \
   --repos config \
   --classify-only
 ```
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt-debug \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt-debug \
   --prompt prompts/add-steps.txt \
   --files bitbucket-pipelines.yml \
   --repos my-service \
@@ -433,7 +433,6 @@ want the stack output `AgentRuntimeArn`.
 | Task | Role |
 | --- | --- |
 | `aws.package-inventory` | Scan live AWS for npm package versions (not Bitbucket) |
-| `bitbucket.package-bump` | Bump a package version from that inventory and open PRs |
 | `bitbucket.apply-prompt` | Open-ended prompt → classify, edit files / PRs, or run a skill |
 | `bitbucket.apply-prompt-local` | In-process one-repo clone + TRACE (current local Python) |
 | `bitbucket.apply-prompt-debug` | Direct AgentCore invoke for prompt development (not fleet) |
@@ -441,6 +440,6 @@ want the stack output `AgentRuntimeArn`.
 | `scripts/apply-prompt-agent-image.sh` | Build, verify linux/arm64, and push the AgentCore image |
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.review-modernize-pr \
+AWS_PROFILE=nate-admin-development uv run invoke bitbucket.review-modernize-pr \
   --url https://bitbucket.org/mavenmachines/config/pull-requests/14
 ```

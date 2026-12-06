@@ -335,8 +335,7 @@ class ApplyPromptStack(Stack):
 
         apply_owned_removal_policy(self, RemovalPolicy.DESTROY)
 
-        Tags.of(self).add("environment", "administration")
-        Tags.of(self).add("source_code", "https://bitbucket.org/mavenmachines/infrastructure")
+        Tags.of(self).add("source_code", "TBD")
         Tags.of(self).add("source_language", "python")
         Tags.of(self).add("purpose", "apply-prompt Step Functions orchestration")
 

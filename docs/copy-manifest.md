@@ -19,7 +19,7 @@ layout is a 1:1 copy, so every path below is the same in both projects. Treat
 | `scripts/ci/assume-oidc-role.sh` | Bitbucket OIDC only (`BITBUCKET_STEP_OIDC_TOKEN`) |
 | `.ai/prompts/` and the empty `.ai/mcp/mcp.json` | Skills: `set_branch_protection`, `modernize_npm_library`, `merge_modernize_pr` |
 | `.cursor/rules/` | `cfn-resource-types`, `do-only-what-was-asked`, `verify-test-mocks` |
-| `docs/bitbucket-apply-prompt*.md` | Not rewritten; still mention `bitbucket.package-bump` |
+| `docs/bitbucket-apply-prompt*.md` | Not rewritten during the copy; stale `bitbucket.package-bump` mentions removed in Phase 2 |
 | `tests/` | Apply-prompt tests, `test_cfn_resource_types`, `test_retag_unchanged_stacks`, docker image test, `conftest.py` |
 | `bitbucket-pipelines.yml`, `cdk.json`, `renovate.json`, `.gitignore` | Pipeline is verbatim apart from Python versions |
 

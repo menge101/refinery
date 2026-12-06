@@ -4,9 +4,9 @@ Apply one instruction across many Bitbucket repositories, locally or on AWS
 (SNS -> Step Functions -> Bedrock AgentCore). The current use is a skilled
 worker that modernizes npm libraries.
 
-This directory was extracted from the `infrastructure` repo (the
-`bitbucket.apply-prompt*` tooling) and is laid out exactly as it was there. It
-is a standalone project in waiting: once it is re-homed, follow
+This project was extracted from another repository and is now a standalone
+project. Its post-move cleanup is tracked in
+[docs/post-move-todo.md](docs/post-move-todo.md) and
 [docs/post-move-cleanup.md](docs/post-move-cleanup.md).
 
 ## Read first
@@ -85,5 +85,6 @@ the ECR repository has to exist before an image can be pushed to it.
 
 ## Status
 
-Coverage is not enforced yet and `pyproject.toml` has no `--cov` options. Restoring
-100% coverage is the first post-move task.
+Post-move cleanup is in progress. Coverage is enforced at 100% over `lib` and
+`tasks` via `pyproject.toml` addopts. See
+[docs/post-move-todo.md](docs/post-move-todo.md).

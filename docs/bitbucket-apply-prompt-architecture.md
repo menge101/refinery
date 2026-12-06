@@ -32,10 +32,6 @@ Constraints that drive the shape:
 - `--apply` opens real PRs. Plan and preview stay the default path.
 - Tokens never live in the prompt or in git.
 
-Related: `bitbucket.package-bump` is a **fixed** bump (inventory CSV → version
-→ lockfile → PR). Apply-prompt is **open-ended** (prompt → model → files).
-They share Bitbucket REST/Git helpers. They are not the same task.
-
 ---
 
 ## Built: laptop orchestrator
@@ -216,7 +212,7 @@ Pipelines does not run Docker. Two deploys:
    deploy `apply_prompt` again.
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin scripts/apply-prompt-agent-image.sh
+AWS_PROFILE=nate-admin-development scripts/apply-prompt-agent-image.sh
 ```
 
 That builds `linux/arm64` with BuildKit, checks `docker image inspect` and

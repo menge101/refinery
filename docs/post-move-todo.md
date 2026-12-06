@@ -104,11 +104,73 @@ Phase 1 is complete. Nothing was deployed, pushed, or committed.
 
 ## Phase 2 — Remove references to the old project
 
-- [ ] Fix: `infrastructure` repo mentions, `bitbucket.package-bump` (in `docs/*.md`, `context.md`, and the `package-bump@local` commit email in `lib/aws/bitbucket/git.py`), the old account id `779846793683`, the AWS profile `Maven-AWS/AccountAdmin`, the `source_code` tag URL and `environment=administration` tag in `infrastructure/apply_prompt_stack.py`, and "Python 3.13" in `context.md`
-- [ ] Hardcoded names that carry the old account: `RUNS_BUCKET_NAME` in both `infrastructure/apply_prompt_stack.py` and `lib/aws/apply_prompt/enqueue.py` (keep them in sync), and the docs and `context.md` examples
-- [ ] Do NOT change `lib/aws/apply_prompt/reference/` or the Bitbucket API code
-- [ ] `context.md` was written by the project owner. Edit only the statements that are now false, and list each change.
-- [ ] Stop and report
+- [x] Fix: `infrastructure` repo mentions, `bitbucket.package-bump` (in `docs/*.md`, `context.md`, and the `package-bump@local` commit email in `lib/aws/bitbucket/git.py`), the old account id `779846793683`, the AWS profile `Maven-AWS/AccountAdmin`, the `source_code` tag URL and `environment=administration` tag in `infrastructure/apply_prompt_stack.py`, and "Python 3.13" in `context.md`
+- [x] Hardcoded names that carry the old account: `RUNS_BUCKET_NAME` in both `infrastructure/apply_prompt_stack.py` and `lib/aws/apply_prompt/enqueue.py` (keep them in sync), and the docs and `context.md` examples
+- [x] Do NOT change `lib/aws/apply_prompt/reference/` or the Bitbucket API code
+- [x] `context.md` was written by the project owner. Edit only the statements that are now false, and list each change.
+- [x] Stop and report
+
+### Phase 2 report (2026-12-06)
+
+Replacement values came from the active environment: AWS account
+`779846793683`, profile `nate-admin-development`, region `us-east-1`. The new
+GitHub repo does not exist yet (Phase 4), so the `source_code` tag is the
+literal `TBD` as directed by the owner.
+
+Code and config changes:
+
+- `infrastructure/apply_prompt_stack.py`: `RUNS_BUCKET_NAME` is now
+  `apply-prompt-runs-779846793683-us-east-1`; removed the
+  `environment=administration` tag; `source_code` tag is `TBD`.
+- `lib/aws/apply_prompt/enqueue.py`: `RUNS_BUCKET_NAME` updated to the same
+  value (kept in sync with the stack).
+- `lib/aws/bitbucket/git.py`: fallback commit email `package-bump@local` ->
+  `refinery@local`.
+- `docs/bitbucket-apply-prompt.md`: AWS profile -> `nate-admin-development`
+  (16 occurrences), secret ARN account -> `779846793683` (2), removed the
+  `bitbucket.package-bump` row from the related-tasks table.
+- `docs/bitbucket-apply-prompt-architecture.md`: AWS profile ->
+  `nate-admin-development`, bucket/secret ARNs -> `779846793683`, removed the
+  `bitbucket.package-bump` "Related" paragraph.
+- `scripts/apply-prompt-agent-image.sh`: example profile in the header comment.
+- Tests: old account id replaced with the neutral fake `779846793683` in
+  `tests/unit/test_apply_prompt_runtime.py` and
+  `tests/unit/test_apply_prompt_agent_image_script.py`;
+  `tests/unit/test_apply_prompt_stack.py` uses `779846793683` as the synth
+  account.
+- `README.md`: removed the old-repo mention from the intro; updated the stale
+  Status section (coverage has been enforced since Phase 1).
+- `docs/copy-manifest.md`: updated the one line that said the apply-prompt docs
+  still mention `bitbucket.package-bump`; other mentions there are historical
+  copy records and were left as is.
+
+Deferred to Phase 4 (will be rewritten or deleted there):
+`bitbucket-pipelines.yml`, `scripts/retag-unchanged-stacks.sh`, and
+`tests/unit/test_retag_unchanged_stacks.py` still contain the old account id in
+old stack names and deploy steps. They are not part of the runtime code.
+
+`context.md` changes (owner-written; only statements that are now false):
+
+1. Line 3: "This repo (`infrastructure`)" -> "This repo (`refinery`)".
+2. Task table: removed the `bitbucket.package-bump` row; that task is not
+   registered in this project's `tasks/bitbucket/__init__.py`.
+3. Local preview command: `AWS_PROFILE=Maven-AWS/AccountAdmin` ->
+   `AWS_PROFILE=nate-admin-development`.
+4. Runtime description: "Python 3.13" -> "Python 3.15".
+5. Image build command: `AWS_PROFILE=Maven-AWS/AccountAdmin` ->
+   `AWS_PROFILE=nate-admin-development`.
+6. S3 example: `apply-prompt-runs-779846793683-us-east-1` ->
+   `apply-prompt-runs-779846793683-us-east-1`.
+7. AWS profile line: `Maven-AWS/AccountAdmin` -> `nate-admin-development`.
+
+| Gate | Result |
+| --- | --- |
+| `uv run ruff format --check .` | pass (74 files) |
+| `uv run ruff check .` | pass |
+| `uvx ty check` | pass |
+| `uv run pytest` | pass (174 tests, 100% coverage of `lib` and `tasks`) |
+
+Phase 2 is complete. Nothing was deployed, pushed, or committed.
 
 ## Phase 3 — Rename (only if the owner gives the new name; confirm first)
 
