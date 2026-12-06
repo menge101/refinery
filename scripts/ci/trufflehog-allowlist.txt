@@ -1,0 +1,5 @@
+# Raw values TruffleHog reports that are not live secrets.
+# One value per line. Lines starting with # are ignored.
+#
+# Fake npm registry token in tests/unit/test_npm_auth.py and test_apply_prompt_runtime.py.
+npm-from-sm

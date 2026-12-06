@@ -1,0 +1,34 @@
+---
+description: >-
+  Verify test mocks and stubs match real library APIs. Do not invent
+  client methods that the installed package does not have.
+globs: tests/**/*.py,lib/**/*.py,tasks/**/*.py
+alwaysApply: false
+---
+
+# Mocks must match real library behavior
+
+When writing or changing a test double (`Fake*`, `Mock`, Protocol, stub),
+confirm every method and argument exists on the **installed** library
+the production code will call. Do not invent APIs so the test can pass.
+
+## Check
+
+1. Resolve the real client from the project env (`uv run python`, not a
+   guessed latest-docs name).
+2. Confirm the method exists (`dir(client)`, boto3 docs for that
+   installed version, or `hasattr`).
+3. Confirm parameter names and required fields match the real signature
+   (including things like MSK `CurrentVersion`).
+4. If the library has no such call, do not add it to the fake. Change
+   the production code to a real API, or drop that path.
+
+A Protocol that lists a method is not evidence. Tests that only exercise
+the fake are not evidence.
+
+## Example (this repo)
+
+`FakeKafka.update_security_groups` is invalid. boto3 `kafka` has
+`update_security` (auth/encryption), not VPC security-group updates.
+`invoke aws.security-groups.apply-msk --apply` then fails with
+`'Kafka' object has no attribute 'update_security_groups'`.

@@ -1,0 +1,369 @@
+definitions:
+  steps:
+    # soc2-security: SOC2-484 / SOC2-395 security checks (added by the SOC2-484 batch)
+    - step: &soc2-security-gitleaks
+        name: 'Security: gitleaks'
+        image: ghcr.io/gitleaks/gitleaks:v8.30.1
+        clone:
+          depth: full
+        script:
+          # PR pipelines set BITBUCKET_PR_DESTINATION_BRANCH; default/branch
+          # pipelines do not. Scan the PR range when present, else the clone.
+          - |
+            if [ -n "${BITBUCKET_PR_DESTINATION_BRANCH:-}" ]; then
+              git fetch origin "+refs/heads/${BITBUCKET_PR_DESTINATION_BRANCH}:refs/remotes/origin/${BITBUCKET_PR_DESTINATION_BRANCH}"
+              gitleaks git . --log-opts="origin/${BITBUCKET_PR_DESTINATION_BRANCH}..HEAD" --redact --exit-code 1
+            else
+              gitleaks git . --redact --exit-code 1
+            fi
+    - step: &soc2-security-trufflehog
+        name: 'Security: TruffleHog'
+        image: trufflesecurity/trufflehog:3.100.1
+        clone:
+          depth: full
+        script:
+          # --fail cannot be used: allowlisted raw values must be dropped first.
+          - |
+            if [ -n "${BITBUCKET_PR_DESTINATION_BRANCH:-}" ]; then
+              git fetch origin "+refs/heads/${BITBUCKET_PR_DESTINATION_BRANCH}:refs/remotes/origin/${BITBUCKET_PR_DESTINATION_BRANCH}"
+              set -- --since-commit "origin/${BITBUCKET_PR_DESTINATION_BRANCH}" --branch HEAD
+            else
+              set --
+            fi
+            report=$(mktemp)
+            patterns=$(mktemp)
+            filtered=$(mktemp)
+            trufflehog git file://. --no-verification --no-update --json "$@" >"$report"
+            grep -v '^#' scripts/ci/trufflehog-allowlist.txt | grep -v '^$' >"$patterns" || true
+            if [ -s "$patterns" ]; then
+              grep -v -F -f "$patterns" "$report" >"$filtered" || true
+            else
+              cp "$report" "$filtered"
+            fi
+            if grep -q '"DetectorName"' "$filtered"; then
+              cat "$filtered"
+              exit 1
+            fi
+    - step: &soc2-security-semgrep
+        name: 'Security: Semgrep'
+        image: semgrep/semgrep:1.186.0
+        script:
+          - semgrep scan --metrics=off --error --config p/javascript . || [ "${SECURITY_ENFORCE:-false}" != "true" ]
+    - step: &soc2-security-pip-audit
+        name: 'Security: pip-audit'
+        script:
+          - python --version
+          - pip install uv
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - uvx pip-audit .
+    - step: &soc2-security-trivy
+        name: 'Security: Trivy'
+        image: aquasec/trivy:0.76.2
+        script:
+          - trivy fs --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --scanners vuln --skip-dirs node_modules . || [ "${SECURITY_ENFORCE:-false}" != "true" ]
+    - step: &linting_and_type_check
+        name: Linting and Type C  hecking
+        script:
+          - python --version
+          - pip install uv
+          # Runner image may ship an older Python; this repo requires >=3.15.2 (.python-version).
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - uvx ruff format --check
+          - uvx ruff check
+          - uvx ty check
+    - step: &unit_tests
+        name: Unit Tests
+        size: 4x
+        script:
+          - python --version
+          - pip install uv
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - uv run pytest
+    - step: &synth
+        name: Synth
+        script:
+          - python --version
+          - pip install uv
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          # Runner image CDK CLI is older than aws-cdk-lib (needs >=2.1129.0 for schema 54).
+          - npm install -g aws-cdk@latest
+          - cdk --version
+          # Read-only PR synth has no AWS credentials. The deploy synth runs the
+          # live Route53 delegation guard after assuming the OIDC role.
+          - CDK_SKIP_DNS_DELEGATION_GUARD=1 uv run cdk synth
+    - step: &quality
+        name: Quality
+        size: 4x
+        script:
+          - python --version
+          - pip install uv
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - uvx ruff format --check
+          - uvx ruff check
+          - uvx ty check
+          - uv run pytest
+          - npm install -g aws-cdk@latest
+          - CDK_SKIP_DNS_DELEGATION_GUARD=1 uv run cdk synth
+    - step: &deploy
+        # BITBUCKET_TAG is the git tag (dev|qa|staging|prod|middleware). Deploys that
+        # stage only (e.g. dev/ecs-cluster). Does not deploy InfrastructureStack.
+        name: Deploy environment
+        oidc: true
+        script:
+          - python --version
+          - pip install uv awscli
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - npm install -g aws-cdk@latest
+          - export AWS_ACCOUNT_ID="779846793683"
+          - export AWS_DEFAULT_REGION="us-east-1"
+          - export PIPELINE_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/infrastructure-cdk-deploy"
+          - chmod +x scripts/ci/assume-oidc-role.sh
+          - source scripts/ci/assume-oidc-role.sh
+          - |
+            case "${BITBUCKET_TAG}" in
+              dev|qa|staging|prod|middleware) ;;
+              *)
+                echo "error: unexpected tag '${BITBUCKET_TAG}' (expected dev|qa|staging|prod|middleware)" >&2
+                exit 1
+                ;;
+            esac
+          - uv run cdk deploy "${BITBUCKET_TAG}/*" --require-approval never
+    - step: &deploy_infra
+        name: Deploy InfrastructureStack
+        oidc: true
+        script:
+          - python --version
+          - pip install uv awscli
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - npm install -g aws-cdk@latest
+          - export AWS_ACCOUNT_ID="779846793683"
+          - export AWS_DEFAULT_REGION="us-east-1"
+          - export PIPELINE_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/infrastructure-cdk-deploy"
+          - chmod +x scripts/ci/assume-oidc-role.sh
+          - source scripts/ci/assume-oidc-role.sh
+          - uv run cdk deploy InfrastructureStack --require-approval never
+    - step: &deploy_identity
+        name: Deploy IdentityAccessStack
+        oidc: true
+        script:
+          - python --version
+          - pip install uv awscli
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - npm install -g aws-cdk@latest
+          - export AWS_ACCOUNT_ID="779846793683"
+          - export AWS_DEFAULT_REGION="us-east-1"
+          - export PIPELINE_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/infrastructure-cdk-deploy"
+          - chmod +x scripts/ci/assume-oidc-role.sh
+          - source scripts/ci/assume-oidc-role.sh
+          - uv run cdk deploy IdentityAccessStack --require-approval never
+    - step: &deploy_alex_desktop_user
+        name: Deploy AlexDesktopUserStack
+        oidc: true
+        script:
+          - python --version
+          - pip install uv awscli
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - npm install -g aws-cdk@latest
+          - export AWS_ACCOUNT_ID="779846793683"
+          - export AWS_DEFAULT_REGION="us-east-1"
+          - export PIPELINE_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/infrastructure-cdk-deploy"
+          - chmod +x scripts/ci/assume-oidc-role.sh
+          - source scripts/ci/assume-oidc-role.sh
+          - uv run cdk deploy AlexDesktopUserStack --require-approval never
+    - step: &deploy_apply_prompt
+        name: Deploy ApplyPromptStack
+        oidc: true
+        script:
+          - python --version
+          - pip install uv awscli
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - npm install -g aws-cdk@latest
+          - export AWS_ACCOUNT_ID="779846793683"
+          - export AWS_DEFAULT_REGION="us-east-1"
+          - export PIPELINE_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/infrastructure-cdk-deploy"
+          - chmod +x scripts/ci/assume-oidc-role.sh
+          - source scripts/ci/assume-oidc-role.sh
+          - uv run cdk deploy ApplyPromptStack --require-approval never
+    - step: &deploy_networking
+        # BITBUCKET_TAG is the git tag `network`. Deploys purpose SGs only.
+        # Does not attach ENIs and does not deploy env clusters.
+        name: Deploy NetworkingStack
+        oidc: true
+        script:
+          - python --version
+          - pip install uv awscli
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - npm install -g aws-cdk@latest
+          - export AWS_ACCOUNT_ID="779846793683"
+          - export AWS_DEFAULT_REGION="us-east-1"
+          - export PIPELINE_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/infrastructure-cdk-deploy"
+          - chmod +x scripts/ci/assume-oidc-role.sh
+          - source scripts/ci/assume-oidc-role.sh
+          - uv run cdk deploy NetworkingStack --require-approval never
+    - step: &deploy_default_vpc
+        # BITBUCKET_TAG is default-vpc-779846793683-UE1.
+        # Imports vpc-680ce20c; creates new default-VPC resources (KMS VPCE).
+        name: Deploy DefaultVpc-779846793683-us-east-1
+        oidc: true
+        script:
+          - python --version
+          - pip install uv awscli
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - npm install -g aws-cdk@latest
+          - export AWS_ACCOUNT_ID="779846793683"
+          - export AWS_DEFAULT_REGION="us-east-1"
+          - export PIPELINE_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/infrastructure-cdk-deploy"
+          - chmod +x scripts/ci/assume-oidc-role.sh
+          - source scripts/ci/assume-oidc-role.sh
+          - uv run cdk deploy DefaultVpc-779846793683-us-east-1 --require-approval never
+    - step: &deploy_779846793683-us-east-1
+        name: Deploy Region Infrastructure to 779846793683 us-east-1
+        oidc: true
+        script:
+          - python --version
+          - pip install uv awscli
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - npm install -g aws-cdk@latest
+          - export AWS_ACCOUNT_ID="779846793683"
+          - export AWS_DEFAULT_REGION="us-east-1"
+          - export PIPELINE_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/infrastructure-cdk-deploy"
+          - chmod +x scripts/ci/assume-oidc-role.sh
+          - source scripts/ci/assume-oidc-role.sh
+          - uv run cdk deploy RegionalInfrastructure-779846793683-us-east-1 --require-approval never
+    - step: &deploy_org
+        name: Deploy OrgInfraManagement and OrgInfraSecurity-us-east-1
+        oidc: true
+        script:
+          - python --version
+          - pip install uv awscli
+          - uv python install 3.15.2
+          - uv sync --all-groups
+          - npm install -g aws-cdk@latest
+          - export AWS_ACCOUNT_ID="779846793683"
+          - export AWS_DEFAULT_REGION="us-east-1"
+          - chmod +x scripts/ci/assume-oidc-role.sh
+          - export PIPELINE_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/infrastructure-cdk-deploy"
+          - source scripts/ci/assume-oidc-role.sh
+          - uv run cdk deploy OrgInfraManagement --require-approval never
+          - export PIPELINE_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/infrastructure-org-security-cdk-deploy"
+          - source scripts/ci/assume-oidc-role.sh
+          - CDK_SKIP_DNS_DELEGATION_GUARD=1 uv run cdk deploy OrgInfraSecurity-us-east-1 --require-approval never
+
+# Same ECR runner as route_execution / docs / ice_testing (Python + Node + aws-cdk).
+# Bitbucket repo must have Pipelines OIDC enabled so the image can be pulled and
+# deploy steps can AssumeRoleWithWebIdentity.
+image:
+  name: 779846793683.dkr.ecr.us-east-1.amazonaws.com/route-execution-automated-testing-runner:test
+  aws:
+    oidc-role: arn:aws:iam::779846793683:role/route-execution-continuou-bitbucketaccessroleB6F2F3-dhR9ry1X8rm8
+pipelines:
+  pull-requests:
+    '**':
+      - parallel:
+          fail-fast: false
+          steps:
+              - step: *linting_and_type_check
+              - step: *soc2-security-gitleaks
+              - step: *soc2-security-trufflehog
+              - step: *soc2-security-semgrep
+              - step: *soc2-security-pip-audit
+              - step: *soc2-security-trivy
+              - step: *unit_tests
+              - step: *synth
+  default:
+    - parallel:
+        - step: *linting_and_type_check
+        - step: *soc2-security-gitleaks
+        - step: *soc2-security-trufflehog
+        - step: *soc2-security-semgrep
+        - step: *soc2-security-pip-audit
+        - step: *soc2-security-trivy
+        - step: *unit_tests
+        - step: *synth
+  tags:
+    'dev':
+      - step: *quality
+      - step:
+          <<: *deploy
+          name: Deploy dev
+          deployment: dev
+    'qa':
+      - step: *quality
+      - step:
+          <<: *deploy
+          name: Deploy qa
+          deployment: qa
+    'staging':
+      - step: *quality
+      - step:
+          <<: *deploy
+          name: Deploy staging
+          # Bitbucket default env is named "Staging" (slug staging); cannot create
+          # a second env named "staging" — slug collision with the default.
+          deployment: Staging
+    'prod':
+      - step: *quality
+      - step:
+          <<: *deploy
+          name: Deploy prod
+          deployment: prod
+    'middleware':
+      - step: *quality
+      - step:
+          <<: *deploy
+          name: Deploy middleware
+          deployment: middleware
+    'infra':
+      - step: *quality
+      - step:
+          <<: *deploy_infra
+          deployment: infra
+    'identity':
+      - step: *quality
+      - step:
+          <<: *deploy_identity
+          deployment: identity
+    'alex_desktop_user':
+      - step: *quality
+      - step:
+          <<: *deploy_alex_desktop_user
+          deployment: alex_desktop_user
+    'apply_prompt':
+      - step: *quality
+      - step:
+          <<: *deploy_apply_prompt
+          deployment: apply_prompt
+    'network':
+      - step: *quality
+      - step:
+          <<: *deploy_networking
+          deployment: network
+    'default-vpc-779846793683-UE1':
+      - step: *quality
+      - step:
+          <<: *deploy_default_vpc
+          deployment: default-vpc-779846793683-UE1
+    'maven-us-east-1':
+      - step: *quality
+      - step:
+          <<: *deploy_779846793683-us-east-1
+          deployment: 779846793683-us-east-1
+    'org_security':
+      - step: *quality
+      - step:
+          <<: *deploy_org
+          deployment: org_security
+

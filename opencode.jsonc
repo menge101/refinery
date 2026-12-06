@@ -1,0 +1,35 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "build",
+  "model": "amazon-bedrock/us.amazon.ergo-1.0",
+  "providers": {
+    "amazon-bedrock": {
+      "settings": {
+        "profile": "nate-admin-development",
+        "region": "us-east-1"
+      },
+      "models": {
+        "us.amazon.ergo-1.0": {
+          "capabilities": {
+            "tools": true
+          }
+        }
+      }
+    }
+  },
+  "agents": {
+    "plan": {
+      "model": "amazon-bedrock/us.amazon.nova-pro-v1:0"
+    },
+    "build": {
+      "model": "amazon-bedrock/us.amazon.ergo-1.0"
+    }
+  },
+  "permissions": [
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "glob", "resource": "*", "effect": "allow" },
+    { "action": "grep", "resource": "*", "effect": "allow" },
+    { "action": "list", "resource": "*", "effect": "allow" }
+  ]
+}

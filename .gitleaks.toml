@@ -1,0 +1,11 @@
+title = "refinery gitleaks overlay"
+
+[extend]
+useDefault = true
+
+# Values scanners misread as secrets: the fake npm token in unit tests.
+[[allowlists]]
+description = "Known false-positive secret values"
+regexes = [
+  '''npm-from-sm''',
+]

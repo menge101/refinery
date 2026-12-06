@@ -1,0 +1,31 @@
+---
+description: >-
+  Do not invent CloudFormation resource types. Use a CDK L1 or an SDK
+  custom resource.
+globs: infrastructure/**/*.py
+alwaysApply: true
+---
+
+# CloudFormation types must be real
+
+Do not write `CfnResource(type="AWS::Service::Name")` unless that type
+exists as a CDK L1 (`Cfn*`) in **installed** `aws-cdk-lib`. If there is
+no L1, CloudFormation does not have the type.
+
+## Check
+
+1. `uv run python` → `hasattr(aws_cdk.aws_<service>, "CfnThing")`
+2. No L1 → call the service API with `AwsCustomResource` (same as
+   Organizations delegated admin and GuardDuty org auto-enable).
+3. Do not copy a type name from a blog, AWS console label, or guessed
+   `AWS::Service::Noun`.
+
+`uv run pytest tests/unit/test_cfn_resource_types.py` fails if a
+`CfnResource` `AWS::` type is not in this CDK.
+
+## This repo already failed deploy
+
+- `AWS::Organizations::DelegatedAdministrator` — invented; use
+  `enableAWSServiceAccess` / `registerDelegatedAdministrator`.
+- `AWS::GuardDuty::OrganizationConfiguration` — invented; use
+  `updateOrganizationConfiguration`.

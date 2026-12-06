@@ -1,0 +1,15 @@
+---
+description: >-
+  Do only the work the user asked for. If unsure whether to do more, ask.
+alwaysApply: true
+---
+
+# Do only what was asked
+
+Do exactly the requested work. Do not add extra steps, deploys, AWS writes,
+commits, or "helpful" follow-ons.
+
+If a request could mean "write a tool/task" or "run it now", **write the
+tool**. Do not execute it until the user says to run it.
+
+If unsure whether to do more, **ask**. Do not guess yes.

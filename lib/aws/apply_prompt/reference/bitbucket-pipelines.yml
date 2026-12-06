@@ -1,0 +1,166 @@
+image: node:22-bookworm
+
+definitions:
+  caches:
+    trivy: /root/.cache/trivy
+
+  # npm steps: OIDC → bitbucket-npm-ci → Secrets Manager npm token.
+  # export-npm-token-from-secrets.sh writes it into the user ~/.npmrc.
+  steps:
+    - step: &lint
+        name: Lint
+        oidc: true
+        caches:
+          - node
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends awscli ca-certificates jq
+          - rm -rf /var/lib/apt/lists/*
+          - export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+          - chmod +x scripts/npm-auth.sh scripts/ci/*.sh
+          - source scripts/ci/assume-npm-ci-role.sh
+          - source scripts/ci/export-npm-token-from-secrets.sh
+          - npm ci
+          - npm run lint
+
+    - step: &semgrep
+        name: Semgrep
+        image: semgrep/semgrep:1.186.0
+        script:
+          - semgrep scan --metrics=off --error --config p/javascript index.ts services libs interfaces constants config
+
+    - step: &npm_audit
+        name: npm audit
+        oidc: true
+        caches:
+          - node
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends awscli ca-certificates jq
+          - rm -rf /var/lib/apt/lists/*
+          - export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+          - chmod +x scripts/npm-auth.sh scripts/ci/*.sh
+          - source scripts/ci/assume-npm-ci-role.sh
+          - source scripts/ci/export-npm-token-from-secrets.sh
+          - npm ci
+          - npm audit --audit-level=high
+
+    - step: &trivy
+        name: Trivy
+        image: aquasec/trivy:0.76.2
+        caches:
+          - trivy
+        script:
+          - trivy fs --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --scanners vuln --skip-dirs node_modules .
+
+    - step: &test
+        name: Test
+        oidc: true
+        caches:
+          - node
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends awscli ca-certificates jq
+          - rm -rf /var/lib/apt/lists/*
+          - export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+          - chmod +x scripts/npm-auth.sh scripts/ci/*.sh
+          - source scripts/ci/assume-npm-ci-role.sh
+          - source scripts/ci/export-npm-token-from-secrets.sh
+          - npm ci
+          - npm test
+
+    - step: &gitleaks
+        name: Gitleaks
+        image: ghcr.io/gitleaks/gitleaks:v8.30.1
+        clone:
+          depth: full
+        script:
+          - gitleaks git . --log-opts="--all" --redact --exit-code 1
+
+    - step: &trufflehog
+        name: Trufflehog
+        image: trufflesecurity/trufflehog:3.100.1
+        clone:
+          depth: full
+        script:
+          - trufflehog git file://. --results=verified --fail
+
+    # OIDC → shared role bitbucket-npm-ci → Secrets Manager npm token
+    # → fail if version exists or is not > highest published same major.
+    # Tag must equal package.json version exactly (e.g. 2.1.0, not v2.1.0).
+    - step: &version_gate
+        name: Require unpublished package version
+        oidc: true
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends awscli ca-certificates jq
+          - rm -rf /var/lib/apt/lists/*
+          - export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+          # Repository variable: NPM_CI_ROLE_ARN=arn:aws:iam::<account>:role/bitbucket-npm-ci
+          - chmod +x scripts/npm-auth.sh scripts/ci/*.sh
+          - scripts/ci/assert-tag-matches-package-version.sh
+          - source scripts/ci/assume-npm-ci-role.sh
+          - source scripts/ci/export-npm-token-from-secrets.sh
+          - scripts/ci/assert-version-unpublished.sh
+
+    # Assert the tag before assuming the role. OIDC → bitbucket-npm-ci → npm publish.
+    - step: &publish
+        name: Publish package to npm
+        oidc: true
+        deployment: pkg-release
+        caches:
+          - node
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends awscli ca-certificates jq
+          - rm -rf /var/lib/apt/lists/*
+          - export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+          - chmod +x scripts/npm-auth.sh scripts/ci/*.sh
+          - scripts/ci/assert-tag-matches-package-version.sh
+          - source scripts/ci/assume-npm-ci-role.sh
+          - source scripts/ci/export-npm-token-from-secrets.sh
+          - scripts/ci/assert-version-unpublished.sh
+          - npm ci
+          - npm publish
+
+pipelines:
+  default:
+    - &checks
+      parallel:
+        fail-fast: false
+        steps:
+          - step: *lint
+          - step: *semgrep
+          - step: *npm_audit
+          - step: *trivy
+          - step: *test
+          - step: *gitleaks
+          - step: *trufflehog
+  pull-requests:
+    "**":
+      - parallel:
+          fail-fast: true
+          steps:
+            - step: *lint
+            - step: *semgrep
+            - step: *npm_audit
+            - step: *trivy
+            - step: *test
+  branches:
+    develop:
+      - *checks
+    master:
+      - *checks
+  # Semver release tags must equal package.json "version" (e.g. 2.1.0).
+  tags:
+    '*.*.*':
+      - step: *version_gate
+      - parallel:
+          fail-fast: true
+          steps:
+            - step: *lint
+            - step: *semgrep
+            - step: *npm_audit
+            - step: *trivy
+            - step: *test
+      - step: *publish
