@@ -9,6 +9,7 @@ from typing import cast
 from urllib.error import HTTPError, URLError
 
 import pytest
+from botocore.exceptions import ClientError
 
 import lib.aws.bitbucket.client as client_module
 from lib.aws.bitbucket.client import (
@@ -27,6 +28,7 @@ from lib.aws.bitbucket.client import (
     repository_default_branch,
 )
 from lib.aws.bitbucket.credentials import (
+    fetch_secret_token,
     resolve_workspace_account,
     resolve_write_token,
     token_from_secret_string,
@@ -203,6 +205,19 @@ def test_token_from_secret_string_branches() -> None:
     with pytest.raises(RuntimeError, match="missing the requested"):
         token_from_secret_string('{"other": "x"}', "token")
     assert token_from_secret_string('{"only": "value"}') == "value"
+
+
+class FailingSecrets:
+    def get_secret_value(self, **kwargs: object) -> dict:
+        raise ClientError(
+            {"Error": {"Code": "ResourceNotFoundException", "Message": "missing"}},
+            "GetSecretValue",
+        )
+
+
+def test_fetch_secret_token_wraps_client_errors() -> None:
+    with pytest.raises(RuntimeError, match="secret could not be read"):
+        fetch_secret_token(FailingSecrets(), "missing")
 
 
 def test_resolve_write_token_requires_source(monkeypatch: pytest.MonkeyPatch) -> None:

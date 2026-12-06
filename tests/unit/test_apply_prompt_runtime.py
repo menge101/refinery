@@ -503,6 +503,7 @@ def test_http_invocations_returns_before_worker_finishes(monkeypatch: pytest.Mon
     started = threading.Event()
     release = threading.Event()
     monkeypatch.setenv("BITBUCKET_API_TOKEN", "test-token")
+    monkeypatch.setattr(agent_module.boto3, "client", lambda *args, **kwargs: FakeSecrets())
 
     def slow_worker(**kwargs: object) -> RepoOutcome:
         started.set()
@@ -803,7 +804,7 @@ def test_agent_runtime_dockerfile_has_python_node_and_git() -> None:
     assert AGENT_RUNTIME_DOCKERFILE.parent == AGENT_RUNTIME_IMAGE_DIR
     text = agent_runtime_dockerfile_text()
     assert "python:3.15" in text
-    assert "node:22" in text
+    assert "node:24" in text
     assert "git" in text
     assert "EXPOSE 8080" in text
     assert 'CMD ["python", "agent.py"]' in text

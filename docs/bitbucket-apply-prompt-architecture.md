@@ -195,7 +195,7 @@ invoke Amazon models and Claude Haiku. Outputs: stack `JobsTopicArn`, `StateMach
 slug and `SendTaskSuccess` with that outcome. HTTP `POST /invocations` must
 return 200 as soon as `slug` and `runId` are valid; holding the connection
 for `process_one` trips the AgentCore gateway (~60–90s) with 502
-`RuntimeClientError`. The ARM64 image has Python 3.15, Node 22, and git so
+`RuntimeClientError`. The ARM64 image has Python 3.15, Node 24, and git so
 npm-library apply can run `npm install` / `npm test` / `npm audit`. At
 startup the runtime writes `~/.npmrc` from Secrets Manager
 `npm/access_token` (`NPM_TOKEN`). Apply still fails if `npm` is missing or

@@ -78,7 +78,7 @@ Lessons from the corpus loop:
 
 ## Workflow: deploy and run on AgentCore
 
-The stack is `ApplyPromptStack` in `infrastructure/apply_prompt_stack.py`. The runtime is an ARM64 container (Python 3.15, Node 22, git) in ECR `apply-prompt-agent`. **Ask before deploying or pushing an image.**
+The stack is `ApplyPromptStack` in `infrastructure/apply_prompt_stack.py`. The runtime is an ARM64 container (Python 3.15, Node 24, git) in ECR `apply-prompt-agent`. **Ask before deploying or pushing an image.**
 
 1. Build and push from a laptop. The ECR repo has **immutable tags**, so use a new unique tag every time:
    `AWS_PROFILE=nate-admin-development scripts/apply-prompt-agent-image.sh` (`--no-push` to stop after the arch check, `--tag` to override).

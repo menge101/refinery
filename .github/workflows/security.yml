@@ -1,0 +1,88 @@
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  SECURITY_ENFORCE: ${{ vars.SECURITY_ENFORCE || 'false' }}
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          docker run --rm \
+            -v "$PWD:/repo" -w /repo \
+            -e GIT_CONFIG_COUNT=1 \
+            -e GIT_CONFIG_KEY_0=safe.directory \
+            -e GIT_CONFIG_VALUE_0='*' \
+            ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            git . --redact --exit-code 1
+
+  trufflehog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          report=$(mktemp)
+          patterns=$(mktemp)
+          filtered=$(mktemp)
+          docker run --rm \
+            -v "$PWD:/repo" -w /repo \
+            -e GIT_CONFIG_COUNT=1 \
+            -e GIT_CONFIG_KEY_0=safe.directory \
+            -e GIT_CONFIG_VALUE_0='*' \
+            trufflesecurity/trufflehog:3.100.1 \
+            git file://. --no-verification --no-update --json > "$report"
+          grep -v '^#' scripts/ci/trufflehog-allowlist.txt | grep -v '^$' > "$patterns" || true
+          if [ -s "$patterns" ]; then
+            grep -v -F -f "$patterns" "$report" > "$filtered" || true
+          else
+            cp "$report" "$filtered"
+          fi
+          if grep -q '"DetectorName"' "$filtered"; then
+            cat "$filtered"
+            exit 1
+          fi
+
+  semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker run --rm -v "$PWD:/src" -w /src \
+            semgrep/semgrep:1.186.0 \
+            semgrep scan --metrics=off --error --config p/javascript . \
+            || [ "${SECURITY_ENFORCE}" != "true" ]
+
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv python install 3.15.2
+      - run: uv sync --all-groups
+      - run: uvx pip-audit .
+
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            aquasec/trivy:0.76.2 \
+            fs --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed \
+            --scanners vuln --skip-dirs node_modules . \
+            || [ "${SECURITY_ENFORCE}" != "true" ]

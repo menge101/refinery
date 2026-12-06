@@ -10,7 +10,7 @@ Does not create Bitbucket or npm token secrets. Grants AgentCore
 (private npm installs). ``BITBUCKET_SECRET_ID`` is the write token;
 ``BITBUCKET_ADMIN_SECRET_ID`` is the admin token; ``NPM_TOKEN_SECRET_ID``
 is the npm registry token.
-AgentCore runs an ARM64 container (Python 3.15, Node 22, git) with
+AgentCore runs an ARM64 container (Python 3.15, Node 24, git) with
 ``apply_prompt``, ``apply_prompt_runtime``, ``bitbucket``, and
 ``AGENT_RUNTIME_DEPS``, and runs ``process_one`` for each Map slug. The stack
 owns ECR ``apply-prompt-agent``. First deploy creates the repo with

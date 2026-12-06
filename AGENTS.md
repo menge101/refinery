@@ -57,3 +57,10 @@ A skill is a directory under `.ai/prompts/<name>/` with `prompt.md` and
 `SKILL.md`. `prompt.md` states intent and completion criteria; the behavior lives
 in the Python worker (for example `lib/aws/apply_prompt/modernize.py`). Do not
 revert user edits to `prompt.md`.
+
+## Reference-only AgentCore worker
+
+The existing AgentCore worker is reference material for the new direction. It
+will not be run against Bitbucket code repos, so do not preserve Bitbucket
+target-repo compatibility when updating shared tooling. The Bitbucket-specific
+content will be removed later.

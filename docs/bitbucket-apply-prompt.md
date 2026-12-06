@@ -324,7 +324,7 @@ pipeline (OIDC `npm ci` for lint/test/audit), Node `>=22.13.0`, audit (max
 8 cycles), Gitleaks/Trufflehog, Renovate, and npm tag publish. CI scripts
 are copied from the AgentCore image (`lib/aws/apply_prompt/reference`,
 snapshotted from `feature-flags-client`). The AgentCore ARM64 image includes
-Node 22 and git, so
+Node 24 and git, so
 `npm` is on PATH after deploy. Apply fails (no PR) if `npm` is missing or
 `npm install` cannot sync the lockfile. Non-JS and service repos are
 skipped (`non-js` / `js-service`) for human review. Do not `--apply` until

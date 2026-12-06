@@ -37,10 +37,10 @@ Environment notes:
   first on `PATH`. The old Homebrew `node` 25.6.1 is still installed and broken
   (linked against `libllhttp.9.3.dylib`, Homebrew now ships llhttp 9.5.0), and a
   Homebrew upgrade path is blocked on this macOS 14 host by a from-source `z3`
-  build failure. In an interactive shell nvm puts Node 22 on `PATH` already; in a
+  build failure. In an interactive shell nvm puts Node 24 on `PATH` already; in a
   non-interactive shell use
-  `export PATH="$HOME/.nvm/versions/node/v22.23.5/bin:$PATH"` before the gates.
-  No project rebuild is needed; the Docker image build has its own Node 22 stage.
+  `export PATH="$HOME/.nvm/versions/node/v24.23.0/bin:$PATH"` before the gates.
+  No project rebuild is needed; the Docker image build has its own Node 24 stage.
 - `python:3.15-slim-bookworm` exists on Docker Hub (pushed 2026-11-24, arm64
   present). ruff 0.17.6 accepts `target-version = "py315"` without a warning.
   `tests/unit/test_apply_prompt_runtime.py:804` asserts `"python:3.15" in
@@ -199,16 +199,96 @@ No gates were re-run because no files changed; the Phase 2 gate results stand
 
 ## Phase 4 — GitHub (confirm first)
 
-- [ ] Convert `bitbucket-pipelines.yml` into workflows under `.github/workflows/`:
+- [x] Convert `bitbucket-pipelines.yml` into workflows under `.github/workflows/`:
   - quality: ruff format --check, ruff check, ty check, pytest, cdk synth
   - security: gitleaks, trufflehog (with `scripts/ci/trufflehog-allowlist.txt`), semgrep, pip-audit, trivy (carry over what the Bitbucket file has)
   - deploy: `cdk deploy ApplyPromptStack` through GitHub OIDC with `aws-actions/configure-aws-credentials` (needs `permissions: id-token: write`)
-- [ ] Delete `scripts/ci/assume-oidc-role.sh` once nothing uses it
-- [ ] Decide with the owner what replaces the Bitbucket deploy git tag `apply_prompt`: a GitHub Environment, a tag trigger, or a manual `workflow_dispatch`
-- [ ] Decide with the owner whether to adapt `scripts/retag-unchanged-stacks.sh` and `tests/unit/test_retag_unchanged_stacks.py` to GitHub or delete them with their test (if deleted, update the README layout)
-- [ ] Do not create the IAM role or the GitHub OIDC trust in AWS. Write down what is needed and hand it to the owner.
-- [ ] Update `.gitignore`, `renovate.json`, `.gitleaks.toml`, and the README for GitHub
-- [ ] Stop and report
+- [x] Delete `scripts/ci/assume-oidc-role.sh` once nothing uses it
+- [x] Decide with the owner what replaces the Bitbucket deploy git tag `apply_prompt`: a GitHub Environment, a tag trigger, or a manual `workflow_dispatch`
+- [x] Decide with the owner whether to adapt `scripts/retag-unchanged-stacks.sh` and `tests/unit/test_retag_unchanged_stacks.py` to GitHub or delete them with their test (if deleted, update the README layout)
+- [x] Do not create the IAM role or the GitHub OIDC trust in AWS. Write down what is needed and hand it to the owner.
+- [x] Update `.gitignore`, `renovate.json`, `.gitleaks.toml`, and the README for GitHub
+- [x] Stop and report
+
+### Phase 4 report (2026-12-06)
+
+Created `.github/workflows/`:
+
+- `quality.yml`: on pull requests and pushes to `main`, plus `workflow_call` so
+  the deploy workflow can reuse it. Sets up Node 24 (needed by jsii for the CDK
+  tests), Python 3.15.2 via uv, then `ruff format --check`, `ruff check`,
+  `uvx ty check`, `pytest` (100% coverage), and `cdk synth`.
+- `security.yml`: on pull requests and pushes to `main`. Runs the same scanner
+  images as the Bitbucket pipeline: gitleaks 8.30.1, trufflehog 3.100.1 (with
+  `scripts/ci/trufflehog-allowlist.txt`), semgrep 1.186.0, pip-audit, and trivy
+  0.76.2. Semgrep and trivy stay advisory unless the `SECURITY_ENFORCE`
+  repository variable is `true`, matching the old pipeline's default.
+- `deploy.yml`: triggered by pushing the `apply_prompt` tag (no manual
+  `workflow_dispatch`). It runs the quality workflow, then
+  `cdk deploy ApplyPromptStack` through
+  `aws-actions/configure-aws-credentials@v4` with `id-token: write`.
+
+Deleted:
+
+- `bitbucket-pipelines.yml`. The only deploy step that applied here was
+  `ApplyPromptStack`; the other deploy steps belonged to the source repo's
+  stacks. References to `bitbucket-pipelines.yml` elsewhere in the repo are
+  target-repo content for the modernization worker, not CI.
+- `scripts/ci/assume-oidc-role.sh` (Bitbucket-only OIDC token).
+- `scripts/retag-unchanged-stacks.sh` and
+  `tests/unit/test_retag_unchanged_stacks.py`, per the owner. With one stack the
+  diff-gated tag-advance logic does not apply; the script is recoverable from
+  git history if the project grows.
+
+Config updates:
+
+- `.gitignore`: removed the Bitbucket migration backup entry; added
+  `.ruff_cache/` and `.DS_Store`.
+- `renovate.json` and `.gitleaks.toml`: reviewed; both are already
+  platform-neutral, so no change was needed.
+- Node 24: `quality.yml` and `deploy.yml` now use Node 24; the worker image
+  uses `node:24-bookworm-slim`; runtime docs and the Dockerfile assertion were
+  updated. AWS CDK supports Node 24 (not Node 26), so 24 is the ceiling. The
+  target-repo modernization floor stays Node >=22.13.
+- `README.md`: new `.github/workflows/` layout, CI section, tag-based deploy
+  instructions, and the one-time GitHub OIDC setup.
+
+OIDC handoff for the owner (nothing was created in AWS):
+
+- Create IAM role `refinery-cdk-deploy` in account `779846793683`, or change
+  `role-to-assume` in `.github/workflows/deploy.yml`.
+- Create the `token.actions.githubusercontent.com` OIDC provider if the account
+  has none.
+- Trust: allow `sts:AssumeRoleWithWebIdentity` with
+  `token.actions.githubusercontent.com:aud = sts.amazonaws.com` and
+  `token.actions.githubusercontent.com:sub = repo:<owner>/<repo>:ref:refs/tags/apply_prompt`.
+  Substitute the real GitHub owner/repo.
+- Permissions: CloudFormation, S3, IAM, Lambda, SNS, Step Functions, ECR,
+  CloudWatch Logs, Secrets Manager read, Bedrock AgentCore, and `iam:PassRole`
+  for the roles the stack creates, scoped to the resources it manages.
+
+| Gate | Result |
+| --- | --- |
+| `uv run ruff format --check .` | pass (73 files) |
+| `uv run ruff check .` | pass |
+| `uvx ty check` | pass |
+| `uv run pytest` | pass (141 tests, 100% coverage of `lib` and `tasks`) |
+
+The three workflow files parse as YAML and are active on GitHub. The push to
+`main` triggered `security` (passed) and `quality` (failed in pytest). The
+failure was `test_http_invocations_returns_before_worker_finishes`: 
+`handle_agent` constructs a real Secrets Manager client before reading the env
+token, and on a credential-less runner that client blocks on the EC2 metadata
+endpoint until timeout. The test now stubs `agent_module.boto3.client`, and
+`tests/unit/test_bitbucket_client.py` covers the `fetch_secret_token` error path
+directly. The full suite passes with the AWS environment variables removed and
+`CI=true` (141 tests, 100% coverage). The fix was committed as `5b32435`
+(`phase 4 update`) on `move-cleanup` and pushed to `origin/move-cleanup`; it has
+not been merged to `main`, so the GitHub `quality` run on `main` has not been
+re-run.
+
+Phase 4 is complete. No AWS resources were deployed and no IAM role or OIDC
+trust was created.
 
 ## Phase 5 — New-account readiness (report only; do not deploy)
 
