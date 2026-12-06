@@ -1,0 +1,140 @@
+# Post-move to-do list
+
+Working checklist for the refinery cleanup. Source of truth for the work itself is
+[docs/post-move-cleanup.md](post-move-cleanup.md); this file tracks progress.
+Phases 0 to 2 can run unattended. Phases 3 and later change behavior, so confirm
+with the project owner before starting each of them.
+
+## Setup (read-only)
+
+- [x] Read `context.md`, `AGENTS.md`, `docs/copy-manifest.md`, `docs/post-move-cleanup.md`
+- [ ] Read `docs/bitbucket-apply-prompt.md`, `docs/bitbucket-apply-prompt-architecture.md`, `.cursor/rules/*.mdc`
+
+## Phase 0 — Baseline
+
+- [x] `uv python install 3.15.2`, then `uv lock` and `uv sync --all-groups` (stop and report if 3.15.2 or any dependency cannot be resolved)
+- [x] Run the four gates from `AGENTS.md` and report every failure
+- [x] Fix only what the move or the Python upgrade broke. Do not trim code yet. (One move-related test fix; see report. No trimming.)
+- [x] Verify the copy's unverified items: `python:3.15-slim-bookworm` image tag exists (Docker Hub, pushed 2026-11-24, arm64 present), ruff `target-version = "py315"` (no warning from ruff 0.17.6), tests that assert Python versions (`tests/unit/test_apply_prompt_runtime.py:804` asserts `"python:3.15" in Dockerfile`; runs and passes under Node 22)
+- [x] Stop and report: what changed, which gates passed, what is left for the owner
+
+### Phase 0 report (2026-12-06)
+
+Toolchain: Python 3.15.2 installed via `uv python install`; `uv lock` resolved
+33 packages; `uv sync --all-groups` installed 31 packages. `uv.lock` now exists
+(it was absent after the copy).
+
+| Gate | Result |
+| --- | --- |
+| `uv run ruff format --check .` | pass (73 files already formatted) |
+| `uv run ruff check .` | pass |
+| `uvx ty check` | pass |
+| `uv run pytest` | pass (154 passed) |
+
+Environment notes:
+
+- The four gates were run with Node 22.23.5 (nvm, `~/.nvm/versions/node/v22.23.5`)
+  first on `PATH`. The old Homebrew `node` 25.6.1 is still installed and broken
+  (linked against `libllhttp.9.3.dylib`, Homebrew now ships llhttp 9.5.0), and a
+  Homebrew upgrade path is blocked on this macOS 14 host by a from-source `z3`
+  build failure. In an interactive shell nvm puts Node 22 on `PATH` already; in a
+  non-interactive shell use
+  `export PATH="$HOME/.nvm/versions/node/v22.23.5/bin:$PATH"` before the gates.
+  No project rebuild is needed; the Docker image build has its own Node 22 stage.
+- `python:3.15-slim-bookworm` exists on Docker Hub (pushed 2026-11-24, arm64
+  present). ruff 0.17.6 accepts `target-version = "py315"` without a warning.
+  `tests/unit/test_apply_prompt_runtime.py:804` asserts `"python:3.15" in
+  Dockerfile`, which matches `infrastructure/apply_prompt_runtime/Dockerfile`
+  (`FROM .../python:3.15-slim-bookworm`) and now runs and passes.
+
+One move-related fix was made:
+
+- `tests/unit/test_apply_prompt_runtime.py::test_http_invocations_returns_before_worker_finishes`
+  was not hermetic. `handle_agent` resolves a Bitbucket token before calling the
+  patched worker, and with no `BITBUCKET_API_TOKEN` it made a real Secrets
+  Manager call for `bitbucket/agentWriteToken`. That secret existed in the
+  source account, which is why the test passed there; it does not exist in this
+  environment. The test now sets `BITBUCKET_API_TOKEN=test-token` through
+  `monkeypatch`, using `resolve_write_token`'s real env-token path. No
+  production code changed.
+
+Phase 0 is complete. Nothing was deployed, pushed, or committed.
+
+## Phase 1 — Restore coverage
+
+- [x] Run `uv run pytest --cov=lib --cov=tasks --cov-report=term-missing` to find code that is no longer relevant
+- [x] Trim dead code and its tests (likely: unused `lib/aws/bitbucket/` helpers left over from package-bump and the project catalog; possibly `scripts/retag-unchanged-stacks.sh` and its test — see Phase 4). Do not remove anything the `.ai/prompts/` skills or the `bitbucket.*` invoke tasks reach.
+- [x] Add the missing tests. Test doubles must match the installed library (see `.cursor/rules/verify-test-mocks.mdc`).
+- [x] Restore `--cov=lib --cov=tasks --cov-report=term-missing --cov-fail-under=100` to `addopts` in `pyproject.toml`. The gates must pass.
+- [x] Stop and report
+
+### Phase 1 report (2026-12-06)
+
+Baseline coverage was 97% (94 uncovered statements), all in `lib/aws/bitbucket/`.
+
+- **Trimmed dead code** from `lib/aws/bitbucket/client.py`: `resolve_credentials`,
+  `read_keychain_token`, and `list_repository_src` had no references anywhere
+  outside `client.py` (no imports, docs, `.ai` skills, invoke tasks, or tests).
+  They were used only by the tools left behind in the source repo. Also removed
+  the now-unused `os` import and `DEFAULT_WORKSPACE` import. No tests referenced
+  them.
+- **Kept** `scripts/retag-unchanged-stacks.sh` and its test. They are not part of
+  `lib`/`tasks` coverage, and the adapt-or-delete decision belongs to Phase 4.
+- **Added `tests/unit/test_bitbucket_client.py`** (20 tests) for the live but
+  untested branches: `_open_request` success/HTTPError/URLError, `default_fetch`,
+  `default_post`, `_log_http`, `load_bitbucket_config`, auth-header validation,
+  `_json_payload` errors, `read_repository_file` errors,
+  `repository_default_branch`, `ref_target_hash`, `create_branch` conflict,
+  `find_open_pullrequest` malformed entries, `resolve_workspace_account` config
+  path, `token_from_secret_string` JSON branches, `resolve_write_token` with no
+  token source, `run_command` unexpected runner result, and
+  `stage_and_commit` with no existing paths.
+- **Restored `addopts`** to
+  `-n logical --dist worksteal --maxprocesses=8 -m 'not docker' --cov=lib --cov=tasks --cov-report=term-missing --cov-fail-under=100`
+  and removed the placeholder comment above it.
+
+| Gate | Result |
+| --- | --- |
+| `uv run ruff format --check .` | pass (74 files) |
+| `uv run ruff check .` | pass |
+| `uvx ty check` | pass |
+| `uv run pytest` | pass (174 tests, 100% coverage of `lib` and `tasks`) |
+
+Phase 1 is complete. Nothing was deployed, pushed, or committed.
+
+## Phase 2 — Remove references to the old project
+
+- [ ] Fix: `infrastructure` repo mentions, `bitbucket.package-bump` (in `docs/*.md`, `context.md`, and the `package-bump@local` commit email in `lib/aws/bitbucket/git.py`), the old account id `779846793683`, the AWS profile `Maven-AWS/AccountAdmin`, the `source_code` tag URL and `environment=administration` tag in `infrastructure/apply_prompt_stack.py`, and "Python 3.13" in `context.md`
+- [ ] Hardcoded names that carry the old account: `RUNS_BUCKET_NAME` in both `infrastructure/apply_prompt_stack.py` and `lib/aws/apply_prompt/enqueue.py` (keep them in sync), and the docs and `context.md` examples
+- [ ] Do NOT change `lib/aws/apply_prompt/reference/` or the Bitbucket API code
+- [ ] `context.md` was written by the project owner. Edit only the statements that are now false, and list each change.
+- [ ] Stop and report
+
+## Phase 3 — Rename (only if the owner gives the new name; confirm first)
+
+- [ ] Update everything together in small steps, re-running the gates after each one: python package paths, `ApplyPromptStack` id, ECR repo `apply-prompt-agent`, runtime name `applyPrompt2`, the runs bucket, the log group, the secret names, `AGENT_RUNTIME_*` constants, Dockerfile COPY paths, `scripts/apply-prompt-agent-image.sh`, test assertions, the `.ai` skills' paths, and the docs
+- [ ] Stop and report
+
+## Phase 4 — GitHub (confirm first)
+
+- [ ] Convert `bitbucket-pipelines.yml` into workflows under `.github/workflows/`:
+  - quality: ruff format --check, ruff check, ty check, pytest, cdk synth
+  - security: gitleaks, trufflehog (with `scripts/ci/trufflehog-allowlist.txt`), semgrep, pip-audit, trivy (carry over what the Bitbucket file has)
+  - deploy: `cdk deploy ApplyPromptStack` through GitHub OIDC with `aws-actions/configure-aws-credentials` (needs `permissions: id-token: write`)
+- [ ] Delete `scripts/ci/assume-oidc-role.sh` once nothing uses it
+- [ ] Decide with the owner what replaces the Bitbucket deploy git tag `apply_prompt`: a GitHub Environment, a tag trigger, or a manual `workflow_dispatch`
+- [ ] Decide with the owner whether to adapt `scripts/retag-unchanged-stacks.sh` and `tests/unit/test_retag_unchanged_stacks.py` to GitHub or delete them with their test (if deleted, update the README layout)
+- [ ] Do not create the IAM role or the GitHub OIDC trust in AWS. Write down what is needed and hand it to the owner.
+- [ ] Update `.gitignore`, `renovate.json`, `.gitleaks.toml`, and the README for GitHub
+- [ ] Stop and report
+
+## Phase 5 — New-account readiness (report only; do not deploy)
+
+- [ ] List what the first deploy to the new account needs: `cdk bootstrap`; Bedrock model access for the model families in `AGENT_RUNTIME_MODEL_FAMILIES` and `DEFAULT_MODEL_ID`; AgentCore availability in the region; the three secrets the stack reads (`bitbucket/agentAdminToken`, `bitbucket/agentWriteToken`, `npm/access_token`), which the stack does not create; S3 bucket-name uniqueness; and the first-deploy order (`AGENT_RUNTIME_ATTACH=False`, build and push the image with `scripts/apply-prompt-agent-image.sh`, set `AGENT_RUNTIME_IMAGE_TAG`, then `AGENT_RUNTIME_ATTACH=True`)
+- [ ] Run `uv run cdk synth` with placeholder credentials and report the result
+- [ ] Stop and report
+
+## Reference
+
+- Places that mention Python versions: `.python-version`, `pyproject.toml` (3 places), `infrastructure/apply_prompt_runtime/Dockerfile` (comment and `FROM`), the docstring in `infrastructure/apply_prompt_stack.py`, `docs/bitbucket-apply-prompt-architecture.md`, `context.md`, `tests/unit/test_apply_prompt_runtime.py`, `tests/docker/test_apply_prompt_agent_image.py`, and `uv python install` lines in the CI config.
+- The `infrastructure` repo keeps working as it is. Changes made in refinery do not flow back, and changes there do not flow here.

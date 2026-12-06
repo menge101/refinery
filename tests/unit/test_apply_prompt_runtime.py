@@ -502,6 +502,7 @@ def test_http_invocations_returns_before_worker_finishes(monkeypatch: pytest.Mon
     sfn = FakeSfn()
     started = threading.Event()
     release = threading.Event()
+    monkeypatch.setenv("BITBUCKET_API_TOKEN", "test-token")
 
     def slow_worker(**kwargs: object) -> RepoOutcome:
         started.set()
