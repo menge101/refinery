@@ -6,20 +6,23 @@ import pytest
 
 from infrastructure.apply_prompt_stack import (
     AGENT_RUNTIME_ATTACH,
-    AGENT_RUNTIME_NAME,
-    AGENT_RUNTIME_IMAGE_REPOSITORY,
-    AGENT_RUNTIME_IMAGE_TAG,
-    AGENT_RUNTIME_MODEL_FAMILIES,
-    BITBUCKET_ADMIN_SECRET_NAME,
-    BITBUCKET_SECRET_NAME,
-    BITBUCKET_WRITE_SECRET_NAME,
-    NPM_TOKEN_SECRET_NAME,
     DEFAULT_MAX_CONCURRENCY,
-    DEFAULT_MODEL_ID,
     RUNS_BUCKET_NAME,
     ApplyPromptStack,
 )
 from lib.aws.apply_prompt.log import DEFAULT_LOG_LEVEL, LOG_GROUP_ENV, LOG_GROUP_NAME, LOG_LEVEL_ENV
+from lib.aws.apply_prompt.models import DEFAULT_MODEL_ID
+from lib.aws.apply_prompt.runtime_config import (
+    AGENT_RUNTIME_IMAGE_REPOSITORY,
+    AGENT_RUNTIME_IMAGE_TAG,
+    AGENT_RUNTIME_MODEL_FAMILIES,
+    AGENT_RUNTIME_NAME,
+    APPLY_PROMPT_RUNTIME_CONFIG,
+    BITBUCKET_ADMIN_SECRET_NAME,
+    BITBUCKET_SECRET_NAME,
+    BITBUCKET_WRITE_SECRET_NAME,
+    NPM_TOKEN_SECRET_NAME,
+)
 
 ACCOUNT = "779846793683"
 
@@ -37,6 +40,7 @@ def _stack(
         runs_bucket_name=runs_bucket_name,
         max_concurrency=max_concurrency,
         attach_agent_runtime=attach_agent_runtime,
+        runtime_config=APPLY_PROMPT_RUNTIME_CONFIG,
         env=core.Environment(account=ACCOUNT, region="us-east-1"),
     )
 
@@ -52,6 +56,7 @@ def test_stack_wires_topic_machine_runtime_and_bucket() -> None:
     template.resource_count_is("AWS::StepFunctions::StateMachine", 1)
     template.resource_count_is("AWS::BedrockAgentCore::Runtime", 1)
     template.resource_count_is("AWS::ECR::Repository", 1)
+    template.resource_count_is("AWS::DynamoDB::Table", 1)
     template.resource_count_is("AWS::Lambda::Function", 4)
     template.has_resource_properties("AWS::S3::Bucket", {"BucketName": RUNS_BUCKET_NAME})
     template.has_resource_properties(
@@ -63,6 +68,7 @@ def test_stack_wires_topic_machine_runtime_and_bucket() -> None:
         },
     )
     template.has_output("RunsBucketName", {"Value": RUNS_BUCKET_NAME})
+    template.has_output("WorkerRegistryTableName", assertions.Match.any_value())
     template.has_output("JobsTopicArn", assertions.Match.any_value())
     template.has_output("StateMachineArn", assertions.Match.any_value())
     template.has_output("AgentRuntimeArn", assertions.Match.any_value())
@@ -70,7 +76,7 @@ def test_stack_wires_topic_machine_runtime_and_bucket() -> None:
     template.has_output("AgentRepositoryUri", assertions.Match.any_value())
     template.has_output("AgentImageUri", assertions.Match.any_value())
     assert AGENT_RUNTIME_IMAGE_TAG in str(template.find_outputs("AgentImageUri"))
-    assert AGENT_RUNTIME_ATTACH is True
+    assert AGENT_RUNTIME_ATTACH is False
     template.resource_count_is("AWS::Logs::LogGroup", 2)
     template.has_resource_properties("AWS::Logs::LogGroup", {"LogGroupName": LOG_GROUP_NAME})
 
@@ -105,7 +111,9 @@ def test_state_machine_uses_map_and_task_token() -> None:
 
 def test_dispatch_lambda_timeout_covers_agentcore_invoke() -> None:
     functions = _template().find_resources("AWS::Lambda::Function")
-    dispatch = next(body for body in functions.values() if body["Properties"]["Handler"] == "dispatch.handler")
+    dispatch = next(
+        body for body in functions.values() if body["Properties"]["Handler"] == "worker_runtime.dispatch.handler"
+    )
     assert dispatch["Properties"]["Timeout"] == 900
 
 
@@ -130,6 +138,8 @@ def test_runtime_uses_http_container_and_callback_permissions() -> None:
     assert "states:SendTaskSuccess" in rendered
     assert "bedrock-agentcore:InvokeAgentRuntime" in rendered
     assert "secretsmanager:GetSecretValue" in rendered
+    assert "dynamodb:GetItem" in rendered
+    assert "sns:Publish" in rendered
     assert BITBUCKET_SECRET_NAME in rendered
     assert BITBUCKET_ADMIN_SECRET_NAME in rendered
     assert BITBUCKET_WRITE_SECRET_NAME in rendered
@@ -153,6 +163,8 @@ def test_runtime_uses_http_container_and_callback_permissions() -> None:
     assert LOG_LEVEL_ENV in runtime_env
     assert LOG_GROUP_NAME in runtime_env
     assert DEFAULT_LOG_LEVEL in runtime_env
+    assert "JOBS_TOPIC_ARN" in runtime_env
+    assert "WORKER_REGISTRY_TABLE" in str(template.find_resources("AWS::Lambda::Function"))
     assert "logs:PutLogEvents" in rendered
     assert "ecr:BatchGetImage" in rendered or "ecr:GetDownloadUrlForLayer" in rendered
     lambdas = str(template.find_resources("AWS::Lambda::Function"))
@@ -185,11 +197,12 @@ def test_rejects_empty_names_and_concurrency() -> None:
         _stack(runs_bucket_name=" ")
     with pytest.raises(ValueError, match="max_concurrency"):
         _stack(max_concurrency=0)
-    app = core.App()
-    with pytest.raises(ValueError, match="bitbucket_secret_name"):
+    with pytest.raises(ValueError, match="worker_registry_table_name"):
+        app = core.App()
         ApplyPromptStack(
             app,
-            "ApplyPromptStackEmptySecret",
-            bitbucket_secret_name=" ",
+            "ApplyPromptStackEmptyRegistry",
+            worker_registry_table_name=" ",
+            runtime_config=APPLY_PROMPT_RUNTIME_CONFIG,
             env=core.Environment(account=ACCOUNT, region="us-east-1"),
         )

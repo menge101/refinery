@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# linux/arm64 AgentCore HTTP worker: Python 3.15, Node 22, git.
-FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS node
+# linux/arm64 AgentCore HTTP worker: Python 3.15, Node 24, git.
+FROM public.ecr.aws/docker/library/node:24-bookworm-slim AS node
 
 FROM public.ecr.aws/docker/library/python:3.15-slim-bookworm
 RUN apt-get update \

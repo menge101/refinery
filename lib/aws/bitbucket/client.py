@@ -3,15 +3,12 @@ from __future__ import annotations
 import base64
 import json
 import logging
-import os
 import subprocess
 from pathlib import Path
 from typing import Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
-
-from lib.aws.bitbucket.models import DEFAULT_WORKSPACE
 
 LOGGER = logging.getLogger(__name__)
 
@@ -65,64 +62,12 @@ def _log_http(method: str, url: str, status: int, body: str) -> None:
         LOGGER.debug("%s %s -> %s", method, url, status)
 
 
-def read_keychain_token(
-    service: str,
-    account: str,
-    *,
-    runner: CommandRunner | None = None,
-) -> str:
-    run = runner or subprocess.run
-    completed = run(
-        ["security", "find-generic-password", "-s", service, "-a", account, "-w"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if completed.returncode != 0:
-        raise RuntimeError("Bitbucket API token Keychain item is missing")
-    token = completed.stdout.strip()
-    if not token:
-        raise RuntimeError("Bitbucket API token Keychain item is empty")
-    return token
-
-
 def load_bitbucket_config(path: Path | None = None) -> dict[str, object]:
     config_path = path or DEFAULT_CONFIG_PATH
     raw = json.loads(config_path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise RuntimeError(f"Bitbucket configuration at {config_path} must be an object")
     return raw
-
-
-def resolve_credentials(
-    *,
-    token: str = "",
-    config_path: Path | None = None,
-    runner: CommandRunner | None = None,
-) -> tuple[str, str, str]:
-    token = token.strip() or os.environ.get("BITBUCKET_API_TOKEN", "").strip()
-    if token:
-        config = {}
-        try:
-            config = load_bitbucket_config(config_path)
-        except FileNotFoundError:
-            config = {}
-        workspace_values = config.get("workspaces")
-        workspace = DEFAULT_WORKSPACE
-        if isinstance(workspace_values, list) and workspace_values:
-            workspace = str(workspace_values[0])
-        account = str(config.get("apiTokenKeychainAccount") or "")
-        return token.strip(), workspace, account
-
-    config = load_bitbucket_config(config_path)
-    workspaces = config.get("workspaces")
-    if not isinstance(workspaces, list) or not workspaces:
-        raise RuntimeError("Bitbucket configuration.workspaces must contain a workspace")
-    service = str(config.get("apiTokenKeychainService") or "")
-    account = str(config.get("apiTokenKeychainAccount") or "")
-    if not service or not account:
-        raise RuntimeError("Bitbucket configuration must set apiTokenKeychainService and apiTokenKeychainAccount")
-    return read_keychain_token(service, account, runner=runner), str(workspaces[0]), account
 
 
 def basic_headers(account: str, token: str) -> dict[str, str]:
@@ -189,33 +134,6 @@ def list_repositories(
         next_url = payload.get("next")
         url = str(next_url) if isinstance(next_url, str) and next_url else None
     return repositories
-
-
-def list_repository_src(
-    workspace: str,
-    slug: str,
-    path: str,
-    *,
-    revision: str,
-    headers: dict[str, str],
-    fetch: HttpFetch = default_fetch,
-    max_pages: int = 8,
-) -> list[dict[str, object]]:
-    encoded_path = "/".join(part for part in path.split("/") if part)
-    url: str | None = f"{API_ROOT}/repositories/{workspace}/{slug}/src/{revision}/{encoded_path}"
-    if not url.endswith("/"):
-        url = f"{url}/"
-    entries: list[dict[str, object]] = []
-    pages = 0
-    while url and pages < max_pages:
-        payload = fetch_json(url, headers, fetch=fetch)
-        values = payload.get("values")
-        if isinstance(values, list):
-            entries.extend(item for item in values if isinstance(item, dict))
-        next_url = payload.get("next")
-        url = str(next_url) if isinstance(next_url, str) and next_url else None
-        pages += 1
-    return entries
 
 
 def read_repository_file(

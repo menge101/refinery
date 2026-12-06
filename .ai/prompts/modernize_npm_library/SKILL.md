@@ -55,7 +55,7 @@ Then, in the same tree:
   `package-lock.json` / `npm-shrinkwrap.json` / `yarn.lock` /
   `pnpm-lock.yaml` by hand — not the worker, not Bedrock, not a human.
   Do not spend tokens emitting lockfile JSON. Commit whatever `npm install`
-  wrote. The AgentCore image has Node 22 and git. If `npm` is missing or
+  wrote. The AgentCore image has Node 24 and git. If `npm` is missing or
   install fails, fail the job; do not open a PR with a desynced or
   hand-edited lockfile.
 - `npm audit` loop, max 8 cycles, no `audit fix --force`, drop `overrides`.

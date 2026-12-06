@@ -5,8 +5,6 @@ the session rules. Commands and design live in
 [docs/bitbucket-apply-prompt.md](docs/bitbucket-apply-prompt.md) and
 [docs/bitbucket-apply-prompt-architecture.md](docs/bitbucket-apply-prompt-architecture.md).
 
-For the post-move cleanup, use [docs/post-move-cleanup.md](docs/post-move-cleanup.md).
-
 ## Quality gates
 
 A code change is not complete until all of the following pass with a clean result:
@@ -16,9 +14,8 @@ A code change is not complete until all of the following pass with a clean resul
 - `uvx ty check`
 - `uv run pytest`
 
-Coverage is not enforced yet. Restoring `--cov` with `--cov-fail-under=100` over
-`lib` and `tasks` is tracked in `docs/post-move-cleanup.md`. Do not add
-coverage options to `pyproject.toml` outside that task.
+Coverage is enforced at 100% over `lib` and `tasks` via `addopts` in
+`pyproject.toml`. Keep new code covered; do not lower the threshold.
 
 Fix any failures before considering the work done. Do not leave formatting,
 lint, type, or test regressions for a follow-up.
@@ -54,6 +51,28 @@ library. See `.cursor/rules/verify-test-mocks.mdc`.
 ## Skills
 
 A skill is a directory under `.ai/prompts/<name>/` with `prompt.md` and
-`SKILL.md`. `prompt.md` states intent and completion criteria; the behavior lives
-in the Python worker (for example `lib/aws/apply_prompt/modernize.py`). Do not
-revert user edits to `prompt.md`.
+`SKILL.md`. `prompt.md` states intent and completion criteria; `SKILL.md`
+declares `worker: module:callable`. Behavior lives in the Python worker. Use
+`invoke refine.local --skill <dir> --workspace <dir>` to run it locally. The
+AgentCore stack is runtime-agnostic: `WorkerRuntimeConfig` selects the image,
+environment, secrets, and model access, and the worker image owns the task.
+Jobs select a runtime with a `worker` label resolved through the DynamoDB
+worker registry; workers can return `TaskResult.emit` to publish follow-up jobs.
+Do not revert user edits to `prompt.md`.
+
+## GitHub Actions
+
+Keep workflows clear and simple, even when that means more YAML. Prefer
+separate jobs with explicit steps over conditional logic that switches
+behavior based on the triggering ref. When a workflow should run for only one
+trigger, use a separate workflow file instead of job-level `if` conditions. Do
+not optimize for fewer lines at the cost of readability.
+
+## Reference-only AgentCore worker
+
+The existing Bitbucket apply-prompt worker is one runtime configuration and is
+reference material for the new direction. It will not be run against Bitbucket
+code repos, so do not preserve Bitbucket target-repo compatibility when
+updating shared tooling. The Bitbucket-specific content will be removed later.
+The `bitbucket/*` and `npm/access_token` secrets are legacy and are not needed
+in the new environment.

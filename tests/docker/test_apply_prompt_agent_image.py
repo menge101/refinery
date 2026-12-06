@@ -21,6 +21,7 @@ import urllib.request
 import pytest
 
 from infrastructure.apply_prompt_stack import agent_runtime_image_build_command
+from lib.aws.apply_prompt.runtime_config import APPLY_PROMPT_RUNTIME_CONFIG
 
 pytestmark = pytest.mark.docker
 
@@ -81,7 +82,7 @@ def agent_image() -> str:
     except AssertionError as exc:
         pytest.skip(str(exc))
     _run(
-        agent_runtime_image_build_command(IMAGE_TAG),
+        agent_runtime_image_build_command(IMAGE_TAG, runtime=APPLY_PROMPT_RUNTIME_CONFIG),
         timeout=600,
         env={"DOCKER_BUILDKIT": "1", "BUILDX_NO_DEFAULT_ATTESTATIONS": "1"},
     )

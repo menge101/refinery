@@ -8,7 +8,7 @@
 # attestations, oci-mediatypes=false).
 #
 # Usage:
-#   AWS_PROFILE=Maven-AWS/AccountAdmin scripts/apply-prompt-agent-image.sh
+#   AWS_PROFILE=nate-admin-development scripts/apply-prompt-agent-image.sh
 #   scripts/apply-prompt-agent-image.sh --no-push
 #   scripts/apply-prompt-agent-image.sh --tag 20261203121500
 #
