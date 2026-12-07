@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - prod
+      - identity
 
 permissions:
   contents: read
@@ -33,7 +34,16 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::779846793683:role/refinery-cdk-deploy
           aws-region: us-east-1
-      - run: uv run cdk deploy ApplyPromptStack --require-approval never
+      - name: Select stack
+        id: stack
+        run: |
+          case "${GITHUB_REF_NAME}" in
+            prod) echo "name=ApplyPromptStack" >> "$GITHUB_OUTPUT" ;;
+            identity) echo "name=IdentityStack" >> "$GITHUB_OUTPUT" ;;
+            *) echo "unsupported tag '${GITHUB_REF_NAME}'" >&2; exit 1 ;;
+          esac
+      - run: uv run cdk deploy "${STACK}" --require-approval never
         env:
+          STACK: ${{ steps.stack.outputs.name }}
           CDK_DEFAULT_ACCOUNT: 779846793683
           CDK_DEFAULT_REGION: us-east-1

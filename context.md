@@ -83,7 +83,7 @@ The stack is `ApplyPromptStack` in `infrastructure/apply_prompt_stack.py`. The r
 1. Build and push from a laptop. The ECR repo has **immutable tags**, so use a new unique tag every time:
    `AWS_PROFILE=nate-admin-development scripts/apply-prompt-agent-image.sh` (`--no-push` to stop after the arch check, `--tag` to override).
 2. Set `AGENT_RUNTIME_IMAGE_TAG` in `apply_prompt_stack.py` to the pushed tag. **Do not bump it before the push**, or the deploy fails on a missing image.
-3. Deploy with the git tag `apply_prompt` (Bitbucket deployment environment `apply_prompt`). Run `cdk diff` first.
+3. Deploy with the git tags `prod` (`ApplyPromptStack`) or `identity` (`IdentityStack`). Run `cdk diff` first.
 4. Sanity-check on a few repos with `apply-prompt-debug`.
 5. Fleet run:
    `uv run invoke bitbucket.apply-prompt --prompt .ai/prompts/modernize_npm_library --repos-file <list> --apply`

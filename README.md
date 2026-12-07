@@ -23,16 +23,17 @@ project. Its post-move cleanup is tracked in
 ## Layout
 
 ```text
-app.py                          CDK entry point (ApplyPromptStack only)
+app.py                          CDK entry point (IdentityStack, ApplyPromptStack)
 cdk.json
 pyproject.toml                  Only the dependencies this code needs
 .python-version                 3.15.2
 .github/workflows/
   quality.yml                   ruff, ty, pytest, cdk synth (PRs and main)
   security.yml                  gitleaks, trufflehog, semgrep, pip-audit, trivy
-  deploy.yml                    tag `apply_prompt` -> cdk deploy ApplyPromptStack
+  deploy.yml                    tags `prod`/`identity` -> deploy matching stack
 infrastructure/
   apply_prompt_stack.py         SNS, Step Functions, Lambdas, ECR, AgentCore, S3
+  identity_stack.py             GitHub OIDC deploy role for tag deploys
   apply_prompt_runtime/Dockerfile   linux/arm64 worker image
   utils.py                      apply_owned_removal_policy
 lib/aws/
@@ -83,21 +84,22 @@ pull requests.
   `scripts/ci/trufflehog-allowlist.txt`), semgrep, pip-audit, and trivy.
   Semgrep and trivy are advisory unless the `SECURITY_ENFORCE` repository
   variable is `true`.
-- `deploy` runs when the `apply_prompt` tag is pushed.
+- `deploy` runs when the `prod` or `identity` tag is pushed.
 
 ## Deploy
 
-Deploys run in GitHub Actions when the `apply_prompt` tag is pushed. The deploy
-workflow runs the quality gates, then `cdk deploy ApplyPromptStack` through
-GitHub OIDC.
+Deploys run in GitHub Actions when a deploy tag is pushed. `prod` deploys
+`ApplyPromptStack`; `identity` deploys `IdentityStack`. The deploy workflow
+runs the quality gates, then `cdk deploy` for the matching stack through GitHub
+OIDC.
 
 1. `scripts/apply-prompt-agent-image.sh [--no-push] [--tag TAG]` builds and pushes the
    image. ECR tags are immutable, so every push needs a new tag.
 2. Set `AGENT_RUNTIME_IMAGE_TAG` in `infrastructure/apply_prompt_stack.py` to the pushed tag.
 3. Push the deploy tag:
    ```bash
-   git tag -f apply_prompt HEAD
-   git push -f origin apply_prompt
+   git tag -f prod HEAD
+   git push -f origin prod
    ```
 
 A first deploy in a new account must set `AGENT_RUNTIME_ATTACH = False`, because
@@ -107,21 +109,29 @@ ApplyPromptStack`.
 
 ### GitHub OIDC setup (one-time)
 
-The workflow assumes
-`arn:aws:iam::779846793683:role/refinery-cdk-deploy`. Create that role in
-account `779846793683`, or change the ARN in
-`.github/workflows/deploy.yml`:
+`infrastructure/identity_stack.py` defines the `refinery-cdk-deploy` role and
+its GitHub OIDC trust, scoped to the `prod` and `identity` tags in
+`menge101/refinery`. It imports the existing
+`token.actions.githubusercontent.com` OIDC provider and grants the role
+permission to assume the CDK bootstrap roles.
 
-- OIDC provider: `token.actions.githubusercontent.com` (create it if the
-  account has none).
-- Trust policy: allow `sts:AssumeRoleWithWebIdentity`, with
-  `token.actions.githubusercontent.com:aud = sts.amazonaws.com` and
-  `token.actions.githubusercontent.com:sub = repo:<owner>/<repo>:ref:refs/tags/apply_prompt`.
-- Permissions: CloudFormation, S3, IAM, Lambda, SNS, Step Functions, ECR,
-  CloudWatch Logs, Secrets Manager read, Bedrock AgentCore, and `iam:PassRole`
-  for the roles the stack creates, scoped to the resources it manages.
+Deploy it once from a laptop:
 
-This repo does not create the role, the OIDC provider, or the trust.
+```bash
+CDK_DEFAULT_ACCOUNT=779846793683 CDK_DEFAULT_REGION=us-east-1 uv run cdk deploy IdentityStack
+```
+
+After that, push the `identity` tag to manage it:
+
+```bash
+git tag -f identity HEAD
+git push -f origin identity
+```
+
+The GitHub deploy workflow assumes
+`arn:aws:iam::779846793683:role/refinery-cdk-deploy`; change that ARN in
+`.github/workflows/deploy.yml` if you rename the role. The deploy workflow does
+not create the role, the OIDC provider, or the trust.
 
 ## Status
 
