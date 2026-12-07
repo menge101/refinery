@@ -58,6 +58,14 @@ A skill is a directory under `.ai/prompts/<name>/` with `prompt.md` and
 in the Python worker (for example `lib/aws/apply_prompt/modernize.py`). Do not
 revert user edits to `prompt.md`.
 
+## GitHub Actions
+
+Keep workflows clear and simple, even when that means more YAML. Prefer
+separate jobs with explicit steps over conditional logic that switches
+behavior based on the triggering ref. When a workflow should run for only one
+trigger, use a separate workflow file instead of job-level `if` conditions. Do
+not optimize for fewer lines at the cost of readability.
+
 ## Reference-only AgentCore worker
 
 The existing AgentCore worker is reference material for the new direction. It

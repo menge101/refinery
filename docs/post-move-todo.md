@@ -104,7 +104,7 @@ Phase 1 is complete. Nothing was deployed, pushed, or committed.
 
 ## Phase 2 — Remove references to the old project
 
-- [x] Fix: `infrastructure` repo mentions, `bitbucket.package-bump` (in `docs/*.md`, `context.md`, and the `package-bump@local` commit email in `lib/aws/bitbucket/git.py`), the old account id `779846793683`, the AWS profile `Maven-AWS/AccountAdmin`, the `source_code` tag URL and `environment=administration` tag in `infrastructure/apply_prompt_stack.py`, and "Python 3.13" in `context.md`
+- [x] Fix: `infrastructure` repo mentions, `bitbucket.package-bump` (in `docs/*.md`, `context.md`, and the `package-bump@local` commit email in `lib/aws/bitbucket/git.py`), the old account id, the AWS profile `Maven-AWS/AccountAdmin`, the `source_code` tag URL and `environment=administration` tag in `infrastructure/apply_prompt_stack.py`, and "Python 3.13" in `context.md`
 - [x] Hardcoded names that carry the old account: `RUNS_BUCKET_NAME` in both `infrastructure/apply_prompt_stack.py` and `lib/aws/apply_prompt/enqueue.py` (keep them in sync), and the docs and `context.md` examples
 - [x] Do NOT change `lib/aws/apply_prompt/reference/` or the Bitbucket API code
 - [x] `context.md` was written by the project owner. Edit only the statements that are now false, and list each change.
@@ -133,7 +133,7 @@ Code and config changes:
   `nate-admin-development`, bucket/secret ARNs -> `779846793683`, removed the
   `bitbucket.package-bump` "Related" paragraph.
 - `scripts/apply-prompt-agent-image.sh`: example profile in the header comment.
-- Tests: old account id replaced with the neutral fake `779846793683` in
+- Tests: account ids updated to `779846793683` in
   `tests/unit/test_apply_prompt_runtime.py` and
   `tests/unit/test_apply_prompt_agent_image_script.py`;
   `tests/unit/test_apply_prompt_stack.py` uses `779846793683` as the synth
@@ -159,7 +159,7 @@ old stack names and deploy steps. They are not part of the runtime code.
 4. Runtime description: "Python 3.13" -> "Python 3.15".
 5. Image build command: `AWS_PROFILE=Maven-AWS/AccountAdmin` ->
    `AWS_PROFILE=nate-admin-development`.
-6. S3 example: `apply-prompt-runs-779846793683-us-east-1` ->
+6. S3 example: previous account bucket ->
    `apply-prompt-runs-779846793683-us-east-1`.
 7. AWS profile line: `Maven-AWS/AccountAdmin` -> `nate-admin-development`.
 
@@ -223,9 +223,11 @@ Created `.github/workflows/`:
   `scripts/ci/trufflehog-allowlist.txt`), semgrep 1.186.0, pip-audit, and trivy
   0.76.2. Semgrep and trivy stay advisory unless the `SECURITY_ENFORCE`
   repository variable is `true`, matching the old pipeline's default.
-- `deploy.yml`: triggered by pushing the `apply_prompt` tag (no manual
-  `workflow_dispatch`). It runs the quality workflow, then
-  `cdk deploy ApplyPromptStack` through
+- `deploy-prod.yml`: triggered by pushing the `prod` tag. It runs the quality
+  workflow, then deploys `ApplyPromptStack` through
+  `aws-actions/configure-aws-credentials@v4` with `id-token: write`.
+- `deploy-identity.yml`: triggered by pushing the `identity` tag. It runs the
+  quality workflow, then deploys `IdentityStack` through
   `aws-actions/configure-aws-credentials@v4` with `id-token: write`.
 
 Deleted:
@@ -246,35 +248,45 @@ Config updates:
   `.ruff_cache/` and `.DS_Store`.
 - `renovate.json` and `.gitleaks.toml`: reviewed; both are already
   platform-neutral, so no change was needed.
-- Node 24: `quality.yml` and `deploy.yml` now use Node 24; the worker image
-  uses `node:24-bookworm-slim`; runtime docs and the Dockerfile assertion were
-  updated. AWS CDK supports Node 24 (not Node 26), so 24 is the ceiling. The
-  target-repo modernization floor stays Node >=22.13.
+- Node 24: `quality.yml`, `deploy-prod.yml`, and `deploy-identity.yml` now use
+  Node 24; the worker image uses `node:24-bookworm-slim`; runtime docs and the
+  Dockerfile assertion were updated. AWS CDK supports Node 24 (not Node 26),
+  so 24 is the ceiling. The target-repo modernization floor stays Node >=22.13.
 - `README.md`: new `.github/workflows/` layout, CI section, tag-based deploy
   instructions, and the one-time GitHub OIDC setup.
+- `context.md`: the deploy step now pushes the `prod` or `identity` tag
+  instead of the old Bitbucket `apply_prompt` tag.
+- `AGENTS.md`: added GitHub Actions guidance to prefer clear, explicit jobs
+  over conditional logic that switches behavior to save YAML lines.
 
-OIDC handoff for the owner (nothing was created in AWS):
+OIDC handoff for the owner:
 
-- Create IAM role `refinery-cdk-deploy` in account `779846793683`, or change
-  `role-to-assume` in `.github/workflows/deploy.yml`.
-- Create the `token.actions.githubusercontent.com` OIDC provider if the account
-  has none.
-- Trust: allow `sts:AssumeRoleWithWebIdentity` with
-  `token.actions.githubusercontent.com:aud = sts.amazonaws.com` and
-  `token.actions.githubusercontent.com:sub = repo:<owner>/<repo>:ref:refs/tags/apply_prompt`.
-  Substitute the real GitHub owner/repo.
-- Permissions: CloudFormation, S3, IAM, Lambda, SNS, Step Functions, ECR,
-  CloudWatch Logs, Secrets Manager read, Bedrock AgentCore, and `iam:PassRole`
-  for the roles the stack creates, scoped to the resources it manages.
+- `infrastructure/identity_stack.py` defines `IdentityStack`, which creates the
+  `refinery-cdk-deploy` role and its tag-scoped GitHub OIDC trust. It imports
+  the existing `token.actions.githubusercontent.com` provider and grants the
+  role permission to assume the CDK bootstrap roles (`cdk-hnb659fds-*`).
+- Deploy it once locally with
+  `CDK_DEFAULT_ACCOUNT=779846793683 CDK_DEFAULT_REGION=us-east-1 uv run cdk deploy IdentityStack`.
+  The trust uses GitHub's immutable subject claims
+  (`repo:menge101@4584424/refinery@1486335558:...`) for the `prod` and
+  `identity` tags and allows `sts:AssumeRoleWithWebIdentity` plus
+  `sts:TagSession` (required by `configure-aws-credentials@v4`). If the
+  repository is recreated, update `GITHUB_OWNER_ID` and
+  `GITHUB_REPOSITORY_ID`. The role ARN matches `role-to-assume` in
+  `.github/workflows/deploy-prod.yml` and
+  `.github/workflows/deploy-identity.yml`. After the first local deploy, push
+  the `identity` tag to manage the stack.
+- No IAM role, OIDC provider, or trust is created by the GitHub deploy
+  workflow.
 
 | Gate | Result |
 | --- | --- |
 | `uv run ruff format --check .` | pass (73 files) |
 | `uv run ruff check .` | pass |
 | `uvx ty check` | pass |
-| `uv run pytest` | pass (141 tests, 100% coverage of `lib` and `tasks`) |
+| `uv run pytest` | pass (145 tests, 100% coverage of `lib` and `tasks`) |
 
-The three workflow files parse as YAML and are active on GitHub. The push to
+The workflow files parse as YAML and are active on GitHub. The push to
 `main` triggered `security` (passed) and `quality` (failed in pytest). The
 failure was `test_http_invocations_returns_before_worker_finishes`: 
 `handle_agent` constructs a real Secrets Manager client before reading the env
@@ -282,8 +294,8 @@ token, and on a credential-less runner that client blocks on the EC2 metadata
 endpoint until timeout. The test now stubs `agent_module.boto3.client`, and
 `tests/unit/test_bitbucket_client.py` covers the `fetch_secret_token` error path
 directly. The full suite passes with the AWS environment variables removed and
-`CI=true` (141 tests, 100% coverage). The fix was committed as `5b32435`
-(`phase 4 update`) on `move-cleanup` and pushed to `origin/move-cleanup`; it has
+`CI=true` (145 tests, 100% coverage). The fix was committed on `move-cleanup`
+(`phase 4 update`) and pushed to `origin/move-cleanup`; it has
 not been merged to `main`, so the GitHub `quality` run on `main` has not been
 re-run.
 
@@ -300,7 +312,7 @@ trust was created.
 
 Read-only checks against account `779846793683`, region `us-east-1` (the
 `nate-admin-development` profile). Nothing was created, changed, deployed, or
-pushed.
+pushed by the Phase 5 checks.
 
 - **CDK bootstrap:** already done. `CDKToolkit` is `CREATE_COMPLETE` in
   `779846793683/us-east-1`.
@@ -312,8 +324,8 @@ pushed.
   If a Claude Haiku model is used, its model access must also be enabled in the
   Bedrock console; that was not checked.
 - **AgentCore availability:** `aws bedrock-agentcore-control
-  list-agent-runtimes` succeeds in `us-east-1` (empty list), so the service is
-  available in the region. No runtime exists yet.
+  list-agent-runtimes` succeeds in `us-east-1`, so the service is available in
+  the region. No runtime exists yet.
 - **Secrets:** all three are missing (`ResourceNotFoundException`) and the
   stack does not create them. Per the owner, they are legacy to the old
   environment and are not needed in the new one: the reference worker will not
@@ -323,21 +335,23 @@ pushed.
   accept a plain token string or a JSON object with a `token`/`bearer_token`
   field, and the npm secret must be a JSON object with an `NPM_TOKEN` field.)
 - **S3 bucket name:** `apply-prompt-runs-779846793683-us-east-1` returns 404,
-  so the name is not in use. S3 names are global; if the target account
-  changes, update `RUNS_BUCKET_NAME` in both
+  so the name is not in use. S3 names are global; if the account changes,
+  update `RUNS_BUCKET_NAME` in both
   `infrastructure/apply_prompt_stack.py` and `lib/aws/apply_prompt/enqueue.py`.
 - **ECR repository:** `apply-prompt-agent` does not exist. The first deploy
   creates it.
-- **First-deploy order:** `AGENT_RUNTIME_ATTACH` is currently `True` and
-  `AGENT_RUNTIME_IMAGE_TAG` is `20261204100400`; neither is ready for a first
-  deploy. Set `AGENT_RUNTIME_ATTACH = False`, deploy, build and push the image
-  with `AWS_PROFILE=nate-admin-development
+- **First-deploy order:** `AGENT_RUNTIME_ATTACH` is `False`, which is correct
+  for the first deploy. After the first deploy creates the ECR repository,
+  build and push the image with `AWS_PROFILE=nate-admin-development
   scripts/apply-prompt-agent-image.sh --tag <unique-tag>`, set
-  `AGENT_RUNTIME_IMAGE_TAG` to that tag, set `AGENT_RUNTIME_ATTACH = True`, and
-  deploy again.
-- **GitHub deploy role:** the `refinery-cdk-deploy` OIDC role from Phase 4 is
-  still required before a tag-triggered deploy. Local deploys can use the
-  `nate-admin-development` profile instead.
+  `AGENT_RUNTIME_IMAGE_TAG` to that tag, set `AGENT_RUNTIME_ATTACH = True`,
+  and deploy again.
+- **GitHub deploy role:** `IdentityStack` creates `refinery-cdk-deploy` in
+  `779846793683`. Its trust must be updated to the immutable GitHub subject
+  claims and `sts:TagSession` (see the Phase 4 OIDC handoff). The existing
+  `cdk-deploy-assumable-role` trusts the management account root for role
+  chaining, not GitHub OIDC, so it cannot be used directly by the deploy
+  workflow. Local deploys can use the `nate-admin-development` profile.
 
 `cdk synth` with placeholder credentials (`CDK_DEFAULT_ACCOUNT=779846793683`,
 `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_SESSION_TOKEN` set to
