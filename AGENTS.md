@@ -63,4 +63,5 @@ revert user edits to `prompt.md`.
 The existing AgentCore worker is reference material for the new direction. It
 will not be run against Bitbucket code repos, so do not preserve Bitbucket
 target-repo compatibility when updating shared tooling. The Bitbucket-specific
-content will be removed later.
+content will be removed later. The `bitbucket/*` and `npm/access_token` secrets
+are legacy and are not needed in the new environment.

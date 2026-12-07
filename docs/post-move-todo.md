@@ -292,9 +292,62 @@ trust was created.
 
 ## Phase 5 — New-account readiness (report only; do not deploy)
 
-- [ ] List what the first deploy to the new account needs: `cdk bootstrap`; Bedrock model access for the model families in `AGENT_RUNTIME_MODEL_FAMILIES` and `DEFAULT_MODEL_ID`; AgentCore availability in the region; the three secrets the stack reads (`bitbucket/agentAdminToken`, `bitbucket/agentWriteToken`, `npm/access_token`), which the stack does not create; S3 bucket-name uniqueness; and the first-deploy order (`AGENT_RUNTIME_ATTACH=False`, build and push the image with `scripts/apply-prompt-agent-image.sh`, set `AGENT_RUNTIME_IMAGE_TAG`, then `AGENT_RUNTIME_ATTACH=True`)
-- [ ] Run `uv run cdk synth` with placeholder credentials and report the result
-- [ ] Stop and report
+- [x] List what the first deploy to the new account needs: `cdk bootstrap`; Bedrock model access for the model families in `AGENT_RUNTIME_MODEL_FAMILIES` and `DEFAULT_MODEL_ID`; AgentCore availability in the region; the three secrets the stack reads (`bitbucket/agentAdminToken`, `bitbucket/agentWriteToken`, `npm/access_token`), which the stack does not create; S3 bucket-name uniqueness; and the first-deploy order (`AGENT_RUNTIME_ATTACH=False`, build and push the image with `scripts/apply-prompt-agent-image.sh`, set `AGENT_RUNTIME_IMAGE_TAG`, then `AGENT_RUNTIME_ATTACH=True`)
+- [x] Run `uv run cdk synth` with placeholder credentials and report the result
+- [x] Stop and report
+
+### Phase 5 report (2026-12-06)
+
+Read-only checks against account `779846793683`, region `us-east-1` (the
+`nate-admin-development` profile). Nothing was created, changed, deployed, or
+pushed.
+
+- **CDK bootstrap:** already done. `CDKToolkit` is `CREATE_COMPLETE` in
+  `779846793683/us-east-1`.
+- **Bedrock model access:** `DEFAULT_MODEL_ID` is `amazon.nova-pro-v1:0`;
+  `AGENT_RUNTIME_MODEL_FAMILIES` is `("amazon.", "anthropic.claude-haiku")`.
+  `GetFoundationModelAvailability` for `amazon.nova-pro-v1:0` reports
+  `agreementAvailability=AVAILABLE`, `authorizationStatus=AUTHORIZED`,
+  `entitlementAvailability=AVAILABLE`, and `regionAvailability=AVAILABLE`.
+  If a Claude Haiku model is used, its model access must also be enabled in the
+  Bedrock console; that was not checked.
+- **AgentCore availability:** `aws bedrock-agentcore-control
+  list-agent-runtimes` succeeds in `us-east-1` (empty list), so the service is
+  available in the region. No runtime exists yet.
+- **Secrets:** all three are missing (`ResourceNotFoundException`) and the
+  stack does not create them. Per the owner, they are legacy to the old
+  environment and are not needed in the new one: the reference worker will not
+  run against Bitbucket repos. Do not create them. (If the reference worker is
+  ever run, it would need `bitbucket/agentAdminToken`,
+  `bitbucket/agentWriteToken`, and `npm/access_token`; the Bitbucket secrets
+  accept a plain token string or a JSON object with a `token`/`bearer_token`
+  field, and the npm secret must be a JSON object with an `NPM_TOKEN` field.)
+- **S3 bucket name:** `apply-prompt-runs-779846793683-us-east-1` returns 404,
+  so the name is not in use. S3 names are global; if the target account
+  changes, update `RUNS_BUCKET_NAME` in both
+  `infrastructure/apply_prompt_stack.py` and `lib/aws/apply_prompt/enqueue.py`.
+- **ECR repository:** `apply-prompt-agent` does not exist. The first deploy
+  creates it.
+- **First-deploy order:** `AGENT_RUNTIME_ATTACH` is currently `True` and
+  `AGENT_RUNTIME_IMAGE_TAG` is `20261204100400`; neither is ready for a first
+  deploy. Set `AGENT_RUNTIME_ATTACH = False`, deploy, build and push the image
+  with `AWS_PROFILE=nate-admin-development
+  scripts/apply-prompt-agent-image.sh --tag <unique-tag>`, set
+  `AGENT_RUNTIME_IMAGE_TAG` to that tag, set `AGENT_RUNTIME_ATTACH = True`, and
+  deploy again.
+- **GitHub deploy role:** the `refinery-cdk-deploy` OIDC role from Phase 4 is
+  still required before a tag-triggered deploy. Local deploys can use the
+  `nate-admin-development` profile instead.
+
+`cdk synth` with placeholder credentials (`CDK_DEFAULT_ACCOUNT=779846793683`,
+`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_SESSION_TOKEN` set to
+`placeholder`, Node 24.23.0, CDK CLI 2.1149.0) exited 0 and produced a template
+with 31 AWS resources, including
+`BucketName: apply-prompt-runs-779846793683-us-east-1`. The only messages were
+the unresolved AgentCore container URI validation notice and the six
+unconfigured CDK feature-flag notices.
+
+Phase 5 is complete. Nothing was deployed, created, or pushed.
 
 ## Reference
 
