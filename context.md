@@ -1,6 +1,6 @@
 # Context: how we use the `bitbucket.apply-prompt` tools
 
-This repo (`infrastructure`) has a family of `invoke bitbucket.*` tasks that
+This repo (`refinery`) has a family of `invoke bitbucket.*` tasks that
 apply one instruction across many Bitbucket repos. Our main use is building
 and refining a **skilled agentic worker**. The current worker is the npm
 library modernizer. Read these before acting:
@@ -35,7 +35,6 @@ Existing skills:
 | `bitbucket.apply-prompt` | Local CLI resolves slugs, publishes **one SNS job** → Start Lambda → Step Functions Map (MaxConcurrency 8) → dispatch Lambda → AgentCore runtime → `process_one` per slug → `SendTaskSuccess` → summarize Lambda writes `summary.json` and `repos.txt` to S3 | **Fleet runs.** `--all-repos`, `--repos-file`, or `--repos`. Modes: plan (default), `--preview`, `--apply`, `--classify-only`. |
 | `bitbucket.apply-prompt-debug` | Laptop calls `InvokeAgentRuntime` per slug, no SNS or Map, ≤ 8 slugs, refuses `--all-repos` | **Test the deployed image** on a few repos. Do this only after the local loop is good. |
 | `bitbucket.review-modernize-pr` | Laptop, reads a PR by `--url` | **Explain a red PR.** Checklist of files, Node, scanners, labels. Not for board status. |
-| `bitbucket.package-bump` | Laptop | A different, fixed tool (inventory CSV → version bump → lockfile → PR). Not open-ended. |
 
 ### Modes (pass at most one)
 
@@ -57,7 +56,7 @@ Existing skills:
 
 1. **Pick a corpus.** For npm libraries, use `output/package-inventory/mavenmachines-org.md` under `## All packages`. The package name is not always the Bitbucket slug (e.g. `geolocation` returns 404). Skip deprecation candidates unless told otherwise.
 2. **Run local preview, one repo at a time:**
-   `AWS_PROFILE=Maven-AWS/AccountAdmin uv run invoke bitbucket.apply-prompt-local --prompt .ai/prompts/modernize_npm_library --repos <slug> --preview --work-dir /tmp/modernize-<set> --model-id <id>`
+   `AWS_PROFILE=nate-admin-development uv run invoke bitbucket.apply-prompt-local --prompt .ai/prompts/modernize_npm_library --repos <slug> --preview --work-dir /tmp/modernize-<set> --model-id <id>`
    Run from the repo root, or `invoke` fails to spawn. Default model is `amazon.nova-pro-v1:0`.
 3. **Score the clone against the skill goals** (tests, Node floor, pipeline scanners, Renovate, audit, lint). **TRACE-green does not mean success.**
    - Labels like `tests-red`, `audit-stuck`, and `lint-red` can be correct outcomes.
@@ -79,12 +78,12 @@ Lessons from the corpus loop:
 
 ## Workflow: deploy and run on AgentCore
 
-The stack is `ApplyPromptStack` in `infrastructure/apply_prompt_stack.py`. The runtime is an ARM64 container (Python 3.13, Node 22, git) in ECR `apply-prompt-agent`. **Ask before deploying or pushing an image.**
+The stack is `ApplyPromptStack` in `infrastructure/apply_prompt_stack.py`. The runtime is an ARM64 container (Python 3.15, Node 24, git) in ECR `apply-prompt-agent`. **Ask before deploying or pushing an image.**
 
 1. Build and push from a laptop. The ECR repo has **immutable tags**, so use a new unique tag every time:
-   `AWS_PROFILE=Maven-AWS/AccountAdmin scripts/apply-prompt-agent-image.sh` (`--no-push` to stop after the arch check, `--tag` to override).
+   `AWS_PROFILE=nate-admin-development scripts/apply-prompt-agent-image.sh` (`--no-push` to stop after the arch check, `--tag` to override).
 2. Set `AGENT_RUNTIME_IMAGE_TAG` in `apply_prompt_stack.py` to the pushed tag. **Do not bump it before the push**, or the deploy fails on a missing image.
-3. Deploy with the git tag `apply_prompt` (Bitbucket deployment environment `apply_prompt`). Run `cdk diff` first.
+3. Deploy with the git tags `prod` (`ApplyPromptStack`) or `identity` (`IdentityStack`). Run `cdk diff` first.
 4. Sanity-check on a few repos with `apply-prompt-debug`.
 5. Fleet run:
    `uv run invoke bitbucket.apply-prompt --prompt .ai/prompts/modernize_npm_library --repos-file <list> --apply`
@@ -95,7 +94,7 @@ Runtime requirements and past failures:
 
 - **`POST /invocations` must return 200 immediately.** The job runs in a background thread, and Step Functions completes via `SendTaskSuccess`. Holding the connection returns a 502 `RuntimeClientError` from the AgentCore gateway (~60–90s).
 - **Private `@mavenmachines/*` installs need npm auth.** At startup the runtime reads Secrets Manager `npm/access_token` (`NPM_TOKEN`) and writes `~/.npmrc`. The runtime role needs `GetSecretValue` on it. This must **not** run on the laptop local path.
-- AWS profile `Maven-AWS/AccountAdmin`, region `us-east-1`.
+- AWS profile `nate-admin-development`, region `us-east-1`.
 
 ## Rules for the session
 

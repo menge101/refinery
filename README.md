@@ -4,9 +4,9 @@ Apply one instruction across many Bitbucket repositories, locally or on AWS
 (SNS -> Step Functions -> Bedrock AgentCore). The current use is a skilled
 worker that modernizes npm libraries.
 
-This directory was extracted from the `infrastructure` repo (the
-`bitbucket.apply-prompt*` tooling) and is laid out exactly as it was there. It
-is a standalone project in waiting: once it is re-homed, follow
+This project was extracted from another repository and is now a standalone
+project. Its post-move cleanup is tracked in
+[docs/post-move-todo.md](docs/post-move-todo.md) and
 [docs/post-move-cleanup.md](docs/post-move-cleanup.md).
 
 ## Read first
@@ -23,12 +23,17 @@ is a standalone project in waiting: once it is re-homed, follow
 ## Layout
 
 ```text
-app.py                          CDK entry point (ApplyPromptStack only)
+app.py                          CDK entry point (IdentityStack, ApplyPromptStack)
 cdk.json
 pyproject.toml                  Only the dependencies this code needs
 .python-version                 3.15.2
+.github/workflows/
+  quality.yml                   ruff, ty, pytest, cdk synth (PRs and main)
+  security.yml                  gitleaks, trufflehog, semgrep, pip-audit, trivy
+  deploy.yml                    tags `prod`/`identity` -> deploy matching stack
 infrastructure/
   apply_prompt_stack.py         SNS, Step Functions, Lambdas, ECR, AgentCore, S3
+  identity_stack.py             GitHub OIDC deploy role for tag deploys
   apply_prompt_runtime/Dockerfile   linux/arm64 worker image
   utils.py                      apply_owned_removal_policy
 lib/aws/
@@ -39,11 +44,9 @@ lib/aws/
 tasks/bitbucket/                invoke tasks: apply-prompt, -local, -debug, review-modernize-pr
 scripts/
   apply-prompt-agent-image.sh   Build, verify arm64, push the worker image
-  retag-unchanged-stacks.sh     Advance deploy tags when cdk diff is clean (Bitbucket tag deploys)
-  ci/                           OIDC role assumption, trufflehog allowlist
+  ci/trufflehog-allowlist.txt   Values TruffleHog should ignore
 .ai/prompts/                    Skills: set_branch_protection, modernize_npm_library, merge_modernize_pr
 tests/                          unit tests and the opt-in docker image test
-bitbucket-pipelines.yml         Current CI (to be converted to GitHub Actions)
 ```
 
 ## Setup
@@ -73,17 +76,65 @@ uv run invoke bitbucket.apply-prompt-local --prompt .ai/prompts/modernize_npm_li
 Do not pass `--apply` until you have reviewed a plan or preview. It opens real
 pull requests.
 
+## Continuous integration
+
+- `quality` runs on pull requests and pushes to `main`: ruff format/check, ty,
+  pytest (100% coverage over `lib` and `tasks`), and `cdk synth`.
+- `security` runs the same triggers: gitleaks, trufflehog (allowlist in
+  `scripts/ci/trufflehog-allowlist.txt`), semgrep, pip-audit, and trivy.
+  Semgrep and trivy are advisory unless the `SECURITY_ENFORCE` repository
+  variable is `true`.
+- `deploy` runs when the `prod` or `identity` tag is pushed.
+
 ## Deploy
+
+Deploys run in GitHub Actions when a deploy tag is pushed. `prod` deploys
+`ApplyPromptStack`; `identity` deploys `IdentityStack`. The deploy workflow
+runs the quality gates, then `cdk deploy` for the matching stack through GitHub
+OIDC.
 
 1. `scripts/apply-prompt-agent-image.sh [--no-push] [--tag TAG]` builds and pushes the
    image. ECR tags are immutable, so every push needs a new tag.
 2. Set `AGENT_RUNTIME_IMAGE_TAG` in `infrastructure/apply_prompt_stack.py` to the pushed tag.
-3. `uv run cdk diff`, then `uv run cdk deploy ApplyPromptStack`.
+3. Push the deploy tag:
+   ```bash
+   git tag -f prod HEAD
+   git push -f origin prod
+   ```
 
 A first deploy in a new account must set `AGENT_RUNTIME_ATTACH = False`, because
-the ECR repository has to exist before an image can be pushed to it.
+the ECR repository has to exist before an image can be pushed to it. Local
+deploys are still possible with `uv run cdk diff` and `uv run cdk deploy
+ApplyPromptStack`.
+
+### GitHub OIDC setup (one-time)
+
+`infrastructure/identity_stack.py` defines the `refinery-cdk-deploy` role and
+its GitHub OIDC trust, scoped to the `prod` and `identity` tags in
+`menge101/refinery`. It imports the existing
+`token.actions.githubusercontent.com` OIDC provider and grants the role
+permission to assume the CDK bootstrap roles.
+
+Deploy it once from a laptop:
+
+```bash
+CDK_DEFAULT_ACCOUNT=779846793683 CDK_DEFAULT_REGION=us-east-1 uv run cdk deploy IdentityStack
+```
+
+After that, push the `identity` tag to manage it:
+
+```bash
+git tag -f identity HEAD
+git push -f origin identity
+```
+
+The GitHub deploy workflow assumes
+`arn:aws:iam::779846793683:role/refinery-cdk-deploy`; change that ARN in
+`.github/workflows/deploy.yml` if you rename the role. The deploy workflow does
+not create the role, the OIDC provider, or the trust.
 
 ## Status
 
-Coverage is not enforced yet and `pyproject.toml` has no `--cov` options. Restoring
-100% coverage is the first post-move task.
+Post-move cleanup is in progress. Coverage is enforced at 100% over `lib` and
+`tasks` via `pyproject.toml` addopts. See
+[docs/post-move-todo.md](docs/post-move-todo.md).

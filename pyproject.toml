@@ -42,11 +42,9 @@ select = ["ANN", "E", "F"]
 "tests/**/*.py" = ["ANN001", "ANN201", "ANN202"]
 "tasks/__init__.py" = ["E402"]
 
-# Coverage is intentionally not enforced yet. Restoring --cov and
-# --cov-fail-under=100 is the first post-move task (docs/post-move-cleanup.md).
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
     "docker: build and run the apply-prompt AgentCore image (not in default pytest / CI)",
 ]
-addopts = "-n logical --dist worksteal --maxprocesses=8 -m 'not docker'"
+addopts = "-n logical --dist worksteal --maxprocesses=8 -m 'not docker' --cov=lib --cov=tasks --cov-report=term-missing --cov-fail-under=100"

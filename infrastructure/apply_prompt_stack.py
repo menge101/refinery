@@ -10,7 +10,7 @@ Does not create Bitbucket or npm token secrets. Grants AgentCore
 (private npm installs). ``BITBUCKET_SECRET_ID`` is the write token;
 ``BITBUCKET_ADMIN_SECRET_ID`` is the admin token; ``NPM_TOKEN_SECRET_ID``
 is the npm registry token.
-AgentCore runs an ARM64 container (Python 3.15, Node 22, git) with
+AgentCore runs an ARM64 container (Python 3.15, Node 24, git) with
 ``apply_prompt``, ``apply_prompt_runtime``, ``bitbucket``, and
 ``AGENT_RUNTIME_DEPS``, and runs ``process_one`` for each Map slug. The stack
 owns ECR ``apply-prompt-agent``. First deploy creates the repo with
@@ -58,7 +58,7 @@ AGENT_RUNTIME_NAME = "applyPrompt2"
 # Unique tag of the image already in ECR. Bump after each local push; never "latest".
 AGENT_RUNTIME_IMAGE_TAG = "20261204100400"
 # False until the repo exists and that tag has been pushed; then True.
-AGENT_RUNTIME_ATTACH = True
+AGENT_RUNTIME_ATTACH = False
 RUNS_BUCKET_NAME = "apply-prompt-runs-779846793683-us-east-1"
 BITBUCKET_ADMIN_SECRET_NAME = "bitbucket/agentAdminToken"
 BITBUCKET_WRITE_SECRET_NAME = "bitbucket/agentWriteToken"
@@ -335,8 +335,7 @@ class ApplyPromptStack(Stack):
 
         apply_owned_removal_policy(self, RemovalPolicy.DESTROY)
 
-        Tags.of(self).add("environment", "administration")
-        Tags.of(self).add("source_code", "https://bitbucket.org/mavenmachines/infrastructure")
+        Tags.of(self).add("source_code", "TBD")
         Tags.of(self).add("source_language", "python")
         Tags.of(self).add("purpose", "apply-prompt Step Functions orchestration")
 

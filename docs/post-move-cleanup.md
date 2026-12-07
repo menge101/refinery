@@ -46,7 +46,7 @@ Phase 1: restore coverage
 Phase 2: remove references to the old project
 - Search for and fix: `infrastructure` repo mentions, `bitbucket.package-bump` (in
   docs/*.md, context.md, and the "package-bump@local" commit email in lib/aws/bitbucket/git.py),
-  the old account id `779846793683`, the AWS profile `Maven-AWS/AccountAdmin`, the
+  the old account id, the AWS profile `Maven-AWS/AccountAdmin`, the
   `source_code` tag URL and `environment=administration` tag in
   infrastructure/apply_prompt_stack.py, and "Python 3.13" in context.md.
 - Hardcoded names that carry the old account: `RUNS_BUCKET_NAME` in both

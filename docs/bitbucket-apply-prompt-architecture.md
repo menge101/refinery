@@ -32,10 +32,6 @@ Constraints that drive the shape:
 - `--apply` opens real PRs. Plan and preview stay the default path.
 - Tokens never live in the prompt or in git.
 
-Related: `bitbucket.package-bump` is a **fixed** bump (inventory CSV → version
-→ lockfile → PR). Apply-prompt is **open-ended** (prompt → model → files).
-They share Bitbucket REST/Git helpers. They are not the same task.
-
 ---
 
 ## Built: laptop orchestrator
@@ -199,7 +195,7 @@ invoke Amazon models and Claude Haiku. Outputs: stack `JobsTopicArn`, `StateMach
 slug and `SendTaskSuccess` with that outcome. HTTP `POST /invocations` must
 return 200 as soon as `slug` and `runId` are valid; holding the connection
 for `process_one` trips the AgentCore gateway (~60–90s) with 502
-`RuntimeClientError`. The ARM64 image has Python 3.15, Node 22, and git so
+`RuntimeClientError`. The ARM64 image has Python 3.15, Node 24, and git so
 npm-library apply can run `npm install` / `npm test` / `npm audit`. At
 startup the runtime writes `~/.npmrc` from Secrets Manager
 `npm/access_token` (`NPM_TOKEN`). Apply still fails if `npm` is missing or
@@ -216,7 +212,7 @@ Pipelines does not run Docker. Two deploys:
    deploy `apply_prompt` again.
 
 ```bash
-AWS_PROFILE=Maven-AWS/AccountAdmin scripts/apply-prompt-agent-image.sh
+AWS_PROFILE=nate-admin-development scripts/apply-prompt-agent-image.sh
 ```
 
 That builds `linux/arm64` with BuildKit, checks `docker image inspect` and

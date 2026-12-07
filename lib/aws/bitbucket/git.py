@@ -104,7 +104,7 @@ def stage_and_commit(
     status = run_command(runner, ["git", "status", "--porcelain", "--", *relative], cwd=repo)
     if not status.strip():
         return False
-    email = account.strip() or "package-bump@local"
+    email = account.strip() or "refinery@local"
     run_command(
         runner,
         [
