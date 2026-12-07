@@ -70,7 +70,7 @@ def test_stack_wires_topic_machine_runtime_and_bucket() -> None:
     template.has_output("AgentRepositoryUri", assertions.Match.any_value())
     template.has_output("AgentImageUri", assertions.Match.any_value())
     assert AGENT_RUNTIME_IMAGE_TAG in str(template.find_outputs("AgentImageUri"))
-    assert AGENT_RUNTIME_ATTACH is True
+    assert AGENT_RUNTIME_ATTACH is False
     template.resource_count_is("AWS::Logs::LogGroup", 2)
     template.has_resource_properties("AWS::Logs::LogGroup", {"LogGroupName": LOG_GROUP_NAME})
 

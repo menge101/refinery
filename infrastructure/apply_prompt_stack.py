@@ -58,7 +58,7 @@ AGENT_RUNTIME_NAME = "applyPrompt2"
 # Unique tag of the image already in ECR. Bump after each local push; never "latest".
 AGENT_RUNTIME_IMAGE_TAG = "20261204100400"
 # False until the repo exists and that tag has been pushed; then True.
-AGENT_RUNTIME_ATTACH = True
+AGENT_RUNTIME_ATTACH = False
 RUNS_BUCKET_NAME = "apply-prompt-runs-779846793683-us-east-1"
 BITBUCKET_ADMIN_SECRET_NAME = "bitbucket/agentAdminToken"
 BITBUCKET_WRITE_SECRET_NAME = "bitbucket/agentWriteToken"

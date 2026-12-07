@@ -3,7 +3,7 @@ name: deploy
 on:
   push:
     tags:
-      - apply_prompt
+      - prod
 
 permissions:
   contents: read
