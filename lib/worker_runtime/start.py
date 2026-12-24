@@ -9,6 +9,7 @@ from typing import Protocol, cast
 import boto3
 
 from .config import DEFAULT_MODEL_ID
+from .registry import WorkerLookup, WorkerRegistration, registry_from_env
 
 LOGGER = logging.getLogger(__name__)
 
@@ -21,7 +22,12 @@ class SfnClient(Protocol):
 
 
 def handler(event: dict[str, object], context: object) -> dict[str, object]:
-    return handle_start(event, sfn_client=cast(SfnClient, boto3.client("stepfunctions")))
+    registry = registry_from_env() if _event_has_worker(event) else None
+    return handle_start(
+        event,
+        sfn_client=cast(SfnClient, boto3.client("stepfunctions")),
+        registry=registry,
+    )
 
 
 def handle_start(
@@ -29,6 +35,8 @@ def handle_start(
     *,
     sfn_client: SfnClient,
     machine_arn: str = "",
+    registry: WorkerLookup | None = None,
+    default_runtime_arn: str = "",
 ) -> dict[str, object]:
     body = _job_body(event)
     run_id = str(body.get("runId") or "").strip() or uuid.uuid4().hex
@@ -61,6 +69,12 @@ def handle_start(
             )
             for slug in slugs
         ]
+    selected_default_runtime = default_runtime_arn.strip() or os.environ.get("AGENT_RUNTIME_ARN", "").strip()
+    jobs = _pin_jobs(
+        jobs,
+        registry=registry,
+        default_runtime_arn=selected_default_runtime,
+    )
     selected_arn = machine_arn.strip() or os.environ["STATE_MACHINE_ARN"].strip()
     payload = {
         "runId": run_id,
@@ -92,6 +106,56 @@ def handle_start(
         "slugCount": len(jobs),
         "jobCount": len(jobs),
     }
+
+
+def _event_has_worker(event: dict[str, object]) -> bool:
+    body = _job_body(event)
+    if str(body.get("worker") or "").strip():
+        return True
+    jobs = body.get("jobs")
+    if not isinstance(jobs, list):
+        return False
+    return any(isinstance(job, dict) and str(job.get("worker") or "").strip() for job in jobs)
+
+
+def _pin_fields(registration: WorkerRegistration) -> dict[str, object]:
+    fields: dict[str, object] = {"runtimeArn": registration.runtime_arn}
+    if registration.version:
+        fields["workerVersion"] = registration.version
+    if registration.image_uri:
+        fields["workerImageUri"] = registration.image_uri
+    if registration.release is not None:
+        fields["workerName"] = registration.release.worker
+        fields["releaseLabel"] = registration.release.label
+        fields["modelId"] = registration.release.model_id
+        fields["release"] = registration.release.to_manifest()
+    return fields
+
+
+def _pin_jobs(
+    jobs: list[dict[str, object]],
+    *,
+    registry: WorkerLookup | None,
+    default_runtime_arn: str,
+) -> list[dict[str, object]]:
+    """Strip caller pins, then resolve worker labels once for the whole run."""
+    pinned: list[dict[str, object]] = []
+    resolved: dict[str, WorkerRegistration] = {}
+    for job in jobs:
+        clean = {
+            key: value
+            for key, value in job.items()
+            if key not in {"runtimeArn", "release", "releaseLabel", "workerVersion", "workerImageUri", "workerName"}
+        }
+        worker = str(clean.get("worker") or "").strip()
+        if registry is not None and worker:
+            if worker not in resolved:
+                resolved[worker] = registry.get(worker)
+            clean.update(_pin_fields(resolved[worker]))
+        elif not worker and default_runtime_arn:
+            clean["runtimeArn"] = default_runtime_arn
+        pinned.append(clean)
+    return pinned
 
 
 def _legacy_job(

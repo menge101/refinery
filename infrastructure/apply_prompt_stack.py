@@ -230,6 +230,7 @@ class ApplyPromptStack(Stack):
         self.runs_bucket.grant_read_write(summarize_fn)
         summarize_fn.add_environment("RUNS_BUCKET", self.runs_bucket.bucket_name)
         self.worker_registry.grant_read_data(dispatch_fn)
+        self.worker_registry.grant_read_data(start_fn)
         dispatch_fn.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["bedrock-agentcore:InvokeAgentRuntime"],
@@ -308,6 +309,7 @@ class ApplyPromptStack(Stack):
         )
         start_fn.add_environment("STATE_MACHINE_ARN", self.state_machine.state_machine_arn)
         start_fn.add_environment("MODEL_ID", selected_model)
+        start_fn.add_environment("WORKER_REGISTRY_TABLE", self.worker_registry.table_name)
         dispatch_fn.add_environment("MODEL_ID", selected_model)
         dispatch_fn.add_environment("WORKER_REGISTRY_TABLE", self.worker_registry.table_name)
         dispatch_fn.add_environment("JOBS_TOPIC_ARN", self.jobs_topic.topic_arn)
@@ -340,6 +342,7 @@ class ApplyPromptStack(Stack):
             )
             self.agent_runtime = runtime
             agent_runtime_arn = runtime.agent_runtime_arn
+            start_fn.add_environment("AGENT_RUNTIME_ARN", agent_runtime_arn)
 
         start_fn.add_event_source(lambda_events.SnsEventSource(cast(sns.ITopic, self.jobs_topic)))
 

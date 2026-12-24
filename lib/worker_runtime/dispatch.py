@@ -24,6 +24,12 @@ def handler(event: dict[str, object], context: object) -> dict[str, object]:
     )
 
 
+def _release(value: object) -> dict[str, object] | None:
+    if not isinstance(value, dict):
+        return None
+    return {str(key): item for key, item in value.items() if isinstance(item, (str, int, float, bool)) or item is None}
+
+
 def handle_dispatch(
     event: dict[str, object],
     *,
@@ -50,6 +56,25 @@ def handle_dispatch(
     metadata["modelId"] = model_id
     worker_label = str(source.get("worker") or event.get("worker") or "").strip()
     metadata["worker"] = worker_label
+    pinned_arn = str(source.get("runtimeArn") or "").strip()
+    release = _release(source.get("release"))
+    worker_version = str(source.get("workerVersion") or "").strip()
+    worker_image_uri = str(source.get("workerImageUri") or "").strip()
+    if runtime_arn.strip():
+        selected_arn = runtime_arn.strip()
+    elif pinned_arn:
+        selected_arn = pinned_arn
+    elif worker_label:
+        selected_arn = (registry or registry_from_env()).resolve(worker_label)
+    else:
+        selected_arn = os.environ["AGENT_RUNTIME_ARN"].strip()
+    metadata["runtimeArn"] = selected_arn
+    if release is not None:
+        metadata["release"] = release
+    if worker_version:
+        metadata["workerVersion"] = worker_version
+    if worker_image_uri:
+        metadata["workerImageUri"] = worker_image_uri
     payload = {
         "job": source,
         "metadata": metadata,
@@ -68,13 +93,12 @@ def handle_dispatch(
         "modelId": model_id,
         "branch": str(source.get("branch") or "").strip(),
         "input": source.get("input"),
+        "worker": worker_label,
+        "runtimeArn": selected_arn,
+        "release": release,
+        "workerVersion": worker_version,
+        "workerImageUri": worker_image_uri,
     }
-    if runtime_arn.strip():
-        selected_arn = runtime_arn.strip()
-    elif worker_label:
-        selected_arn = (registry or registry_from_env()).resolve(worker_label)
-    else:
-        selected_arn = os.environ["AGENT_RUNTIME_ARN"].strip()
     LOGGER.info("dispatch job=%s run_id=%s worker=%s", job_id, run_id, worker_label or "default")
     # Do not read the streaming body; Step Functions waits on the task token.
     agentcore.invoke_agent_runtime(
@@ -84,13 +108,20 @@ def handle_dispatch(
         contentType="application/json",
         accept="application/json",
     )
-    return {
+    result: dict[str, object] = {
         "dispatched": True,
         "slug": job_id,
         "jobId": job_id,
         "runId": run_id,
         "worker": worker_label,
     }
+    if worker_label:
+        result["runtimeArn"] = selected_arn
+    if worker_version:
+        result["version"] = worker_version
+    if release is not None:
+        result["release"] = release
+    return result
 
 
 def _session_id(run_id: str, job_id: str) -> str:

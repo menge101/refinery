@@ -130,6 +130,7 @@ def handle_agent(
             parent_job_id=job_id,
             hop=_job_hop(source),
             max_hops=max_job_hops if max_job_hops is not None else _max_job_hops(),
+            parent_release=_release(source.get("release")),
         )
         outcome = _outcome(
             result,
@@ -137,10 +138,17 @@ def handle_agent(
             run_id=run_id,
             source=source,
             emitted=emitted,
+            model_id=model_id,
         )
     except Exception as exc:
         LOGGER.exception("worker failed job=%s run_id=%s", job_id, run_id)
-        outcome = _failed_outcome(job_id=job_id, run_id=run_id, source=source, detail=str(exc))
+        outcome = _failed_outcome(
+            job_id=job_id,
+            run_id=run_id,
+            source=source,
+            detail=str(exc),
+            model_id=model_id,
+        )
     selected_bucket = bucket.strip() or os.environ.get("RUNS_BUCKET", "").strip()
     if selected_bucket:
         prefix = _key_prefix(str(source.get("bundleUri") or ""), run_id)
@@ -232,6 +240,12 @@ class AgentCoreHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def _release(value: object) -> dict[str, object] | None:
+    if not isinstance(value, dict):
+        return None
+    return {str(key): item for key, item in value.items() if isinstance(item, (str, int, float, bool)) or item is None}
+
+
 def _outcome(
     result: TaskResult,
     *,
@@ -239,6 +253,7 @@ def _outcome(
     run_id: str,
     source: dict[str, object],
     emitted: list[dict[str, str]],
+    model_id: str,
 ) -> dict[str, object]:
     return {
         "slug": job_id,
@@ -252,6 +267,13 @@ def _outcome(
         "repository": "",
         "pull_request": "",
         "bundleUri": str(source.get("bundleUri") or ""),
+        "worker": str(source.get("worker") or ""),
+        "runtimeArn": str(source.get("runtimeArn") or ""),
+        "workerVersion": str(source.get("workerVersion") or ""),
+        "workerImageUri": str(source.get("workerImageUri") or ""),
+        "modelId": model_id,
+        "release": _release(source.get("release")),
+        "parentRelease": _release(source.get("parentRelease")),
         "output": result.output,
         "artifacts": list(result.artifacts),
         "emitted": emitted,
@@ -264,6 +286,7 @@ def _failed_outcome(
     run_id: str,
     source: dict[str, object],
     detail: str,
+    model_id: str,
 ) -> dict[str, object]:
     return {
         "slug": job_id,
@@ -277,6 +300,13 @@ def _failed_outcome(
         "repository": "",
         "pull_request": "",
         "bundleUri": str(source.get("bundleUri") or ""),
+        "worker": str(source.get("worker") or ""),
+        "runtimeArn": str(source.get("runtimeArn") or ""),
+        "workerVersion": str(source.get("workerVersion") or ""),
+        "workerImageUri": str(source.get("workerImageUri") or ""),
+        "modelId": model_id,
+        "release": _release(source.get("release")),
+        "parentRelease": _release(source.get("parentRelease")),
         "output": None,
         "artifacts": [],
         "emitted": [],
@@ -316,6 +346,7 @@ def _emit_jobs(
     parent_job_id: str,
     hop: int,
     max_hops: int,
+    parent_release: dict[str, object] | None = None,
 ) -> list[dict[str, str]]:
     if not emitted:
         return []
@@ -331,7 +362,7 @@ def _emit_jobs(
         if not worker:
             raise RuntimeError("emitted worker is required")
         job_id = item.job_id.strip() or uuid.uuid4().hex
-        job = {
+        job: dict[str, object] = {
             "id": job_id,
             "worker": worker,
             "input": item.input,
@@ -340,13 +371,17 @@ def _emit_jobs(
         }
         if item.metadata:
             job["metadata"] = dict(item.metadata)
-        message = {
+        if parent_release is not None:
+            job["parentRelease"] = parent_release
+        message: dict[str, object] = {
             "runId": run_id,
             "worker": worker,
             "jobs": [job],
             "parentJobId": parent_job_id,
             "hop": hop + 1,
         }
+        if parent_release is not None:
+            message["parentRelease"] = parent_release
         sns.publish(TopicArn=topic_arn, Message=json.dumps(message))
         published.append({"id": job_id, "worker": worker})
     return published
